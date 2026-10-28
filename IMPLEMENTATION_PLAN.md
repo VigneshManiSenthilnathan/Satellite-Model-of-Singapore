@@ -5,7 +5,7 @@ sessions. The model specification (equations, variables, source-document
 inconsistencies) is in [README.md](README.md); this file covers **what to build,
 in what order, and how to know it's done**.
 
-**Last updated:** 2026-10-28 (session 3: Phase 2 model core)  ·  **Current phase:** 2 (model core) complete — exit criteria met on synthetic data with placeholder parameters; Phase 3 (backing out the unknowns) is next. Phase 1 is complete apart from the 3 NODX `gap` primaries (P3.8). See [Status and handoff](#status-and-handoff-2026-10-28)  ·  **User decisions:** D1–D7 plus the session decisions in the [Decision log](#decision-log); open: Q11 (`dot_lz_ss`, needed by P3.5; not blocking)
+**Last updated:** 2026-10-28 (session 3: Phase 2 model core)  ·  **Current phase:** 2 (model core) complete — exit criteria met on synthetic data with placeholder parameters; Phase 3 (backing out the unknowns) is next, starting with P3.0 (data-based steady states). Phase 1 is complete apart from the 3 NODX `gap` primaries (P3.8). See [Status and handoff](#status-and-handoff-2026-10-28)  ·  **User decisions:** D1–D7 plus the session decisions in the [Decision log](#decision-log); open: Q11 (`dot_lz_ss`, needed by P3.5; not blocking)
 
 ---
 
@@ -224,6 +224,16 @@ P7 Testing, validation & documentation runs alongside every phase
 
 **Goal:** turn what the MAS documents *do* publish (charts and simulation numbers) into quantitative bounds on what they don't (parameters, priors, shock sizes, sample, weights). The approach has three steps: **digitise the published results → find the parameter region that reproduces them → use that region as the Bayesian prior.**
 
+### 3·0. Data-based steady states that float with the data (do first)
+
+- [ ] **P3.0** First Phase 3 task (added 2026-10-28). Replace the assumed steady states with values computed from the panel, recomputed automatically from whichever data vintage is loaded, so later phases never run on stale constants.
+  - **Module** `estimation/steady_states.py`: `steady_states(panel, as_of=None, start=None, window=None)` → each steady state with a HAC (Newey–West) 90% interval, using only quarters ≤ `as_of` (default: last quarter in the panel). Expanding window from `start` by default; `window=N` quarters for a rolling variant.
+  - **Quantities:** `growth_ss` (mean `4·ΔLGDP`), `unr_ss` (mean `UNR`), `rr_bar_ss` (mean ex-post `RS − PIE`), `dot_lz_ss` (mean `4·ΔLZ`, reported but held at 0 until Q11 is resolved), `PIETARF_SS` (mean `4·ΔLCPIF`), `RR_US_BAR_SS` (mean `RR_US_BAR`), `θ4` (`CAPREQ_BAR` at `as_of`), `θ3` (mean `CSI` over the quarters with `CAPREQ_BAR = θ4`, or the CSI mean if too few). `PIETAR_SS` stays at the 2% assumption unless the user decides otherwise (MAS has no formal target), with mean inflation reported alongside.
+  - **Wiring:** `SMSParams.load(steady_states=...)` takes these values ahead of `config/calibration.yaml`. `calibration.yaml` keeps explicit overrides and fallbacks (a non-null entry there wins only if marked `override: true`). The vintage comes from `data/processed/panel.json`. Each run writes `outputs/{run_id}/steady_states.json` (values, intervals, vintage, `as_of`, window) and adds it to `meta.json`.
+  - **Backfill:** `steady_states_history(panel, first, last)` gives one row per `as_of` quarter, for P4.8 recursive estimates and the per-origin re-estimation in P5B.1. This is pseudo-real-time (revised `PX_LAST` history truncated at each date; only the 2026-10-27 vintage is cached), and outputs must say so (P5B.2).
+  - **Tests:** on the model-simulated synthetic panel the estimates' intervals cover the placeholder steady states; no look-ahead (changing data after `as_of` leaves the result unchanged); vintage and `as_of` recorded; rolling and expanding windows agree on a stationary synthetic sample.
+  - Covers the computation in P3.5; P3.5 keeps the full-sample vs replication-sample comparison and the acceptable ranges.
+
 ### 3A. Turn published charts into numeric targets
 
 - [ ] **P3.1** Extract Charts 5.1–5.6 and 6.1 from the 2014 PDF:
@@ -236,7 +246,7 @@ P7 Testing, validation & documentation runs alongside every phase
 
 ### 3B. Steady states and sample period
 
-- [ ] **P3.5** Steady states from data. For each period (full sample and the replication sample from P3.6), compute: mean potential growth (≈ mean `GROWTH`); mean unemployment; mean ex-post real rate; mean REER trend appreciation; and the Singapore–US real-rate differential (this pins down `rr_bar_ss − RR_US_BAR_SS`). Use HAC confidence intervals as acceptable ranges for `growth_ss`, `unr_ss`, `rr_bar_ss` and `dot_lz_ss`.
+- [ ] **P3.5** Steady states from data (the computation is built in P3.0; this task applies it to both samples and sets the ranges). For each period (full sample and the replication sample from P3.6), compute: mean potential growth (≈ mean `GROWTH`); mean unemployment; mean ex-post real rate; mean REER trend appreciation; and the Singapore–US real-rate differential (this pins down `rr_bar_ss − RR_US_BAR_SS`). Use HAC confidence intervals as acceptable ranges for `growth_ss`, `unr_ss`, `rr_bar_ss` and `dot_lz_ss`.
 - [ ] **P3.6** Sample period:
   - **Replication sample:** end ≈ 2013Q4–2014Q2 (latest data available to the 2014 document). Start = latest first-available date across the six observables (probably set by `UNR` or the `CSI` components) — check that this is roughly mid-1990s or later.
   - **Current-use sample:** to the latest quarter. COVID (2020Q1–2021Q4) is handled by **scaling shock variances** (D5, Lenza–Primiceri 2022 style): all shock σ's are multiplied by estimated factors `s_2020Q1 … s_2021Q4` (or a peak factor plus geometric decay to save parameters), with Pareto/weak priors on the factors. Implemented in the Kalman filter as time-varying shock covariance (P2.7) and estimated in P4.
@@ -580,3 +590,4 @@ Add one row per decision, newest at the bottom.
 | 2026-10-28 | P0.7 | Synthetic panel = one draw from the solved model at the placeholder parameters (levels anchored to GDP ≈ S$60bn/quarter and price indices ≈ 100, 20-quarter burn-in; CAPREQ_BAR step 6.0 → 6.5 in 2013Q1 as a single RES_CAPREQ_BAR shock); AR(1) generator removed; panel contract unchanged | User choice. Lets later phases test state and parameter recovery against known truth |
 | 2026-10-28 | P2.4 | Levels solved as deviations from the analytic steady-state path; levels constant `c = x̄_1 − T x̄_0` | Klein works on deviations; the constant reproduces the balanced-growth path exactly (tested) |
 | 2026-10-28 | P2.11 | Return-to-baseline check: at h = 40 every stationary response within 5% of its peak; levels settle (permanent shocks) or return; RES_CSI_BAR and RES_CAPREQ_BAR checked at h = 80 (eq 1's drag lasts exactly 40 quarters); under exogenous policy LS_GAP is non-stationary and RES_DOT_LS permanent. Benchmark statements encoded as sign/shape tests (`analysis/verification.py`), h = 0 = impact quarter | Makes the README's qualitative table and sanity checks testable; the exceptions follow from the model's structure |
+| 2026-10-28 | P3.0 | New first Phase 3 task: steady states computed from the loaded panel (expanding window by default, HAC intervals, `as_of` cut-off, history for backfill) and used ahead of `calibration.yaml`; behavioural parameters float later through estimation (P4, P4.8, P5B.1) | User choice. Placeholder steady states differ visibly from the data (1995–2026: growth 4.8% vs 2.5%, unemployment 2.4% vs 3.0%, REER trend +0.39% p.a.); values should follow the data vintage. True point-in-time is not available (revised `PX_LAST`, one vintage), so backfills are pseudo-real-time |
