@@ -5,22 +5,43 @@ sessions. The model specification (equations, variables, source-document
 inconsistencies) is in [README.md](README.md); this file covers **what to build,
 in what order, and how to know it's done**.
 
-**Last updated:** 2026-10-27 (session 2: audit + Phase 1 completion)  ·  **Current phase:** 1 (data layer) — panel built and QA'd; exit criteria met except the 3 NODX `gap` primaries (P3.8); Phase 2 can start. See [Status and handoff](#status-and-handoff-2026-10-27)  ·  **User decisions:** D1–D7 plus the session decisions in the [Decision log](#decision-log); open: none blocking (Q8, Q10 and the NODX treatment decided 2026-10-28, to implement in P5.6 / before P4 / P3.8)
+**Last updated:** 2026-10-28 (session 3: Phase 2 model core)  ·  **Current phase:** 2 (model core) complete — exit criteria met on synthetic data with placeholder parameters; Phase 3 (backing out the unknowns) is next. Phase 1 is complete apart from the 3 NODX `gap` primaries (P3.8). See [Status and handoff](#status-and-handoff-2026-10-28)  ·  **User decisions:** D1–D7 plus the session decisions in the [Decision log](#decision-log); open: Q11 (`dot_lz_ss`, needed by P3.5; not blocking)
 
 ---
 
-## Status and handoff (2026-10-27)
+## Status and handoff (2026-10-28)
 
 ### Done
 
 | Area | Tasks | Notes |
 |------|-------|-------|
-| Phase 0 — environment & skeleton | P0.1–P0.7 ✅ | Exit criteria met. Python 3.13 pins, pyproject + ruff, `tasks.py` / `run_sms.py`, synthetic mode |
+| Phase 0 — environment & skeleton | P0.1–P0.7 ✅ | Exit criteria met. Python 3.13 pins, pyproject + ruff, `tasks.py` / `run_sms.py`, synthetic mode (since session 3: simulated from the solved model) |
 | Bloomberg layer | P1.1 ✅, P1.2 ✅, P1.3 ✅ | Cached wrapper with session-drop retry; cache-only `vintage=` reads |
 | Ticker registry | P1.4–P1.6 ✅, P1.6b ✅, P1.6a ◐ | 187 → **190** unique tickers (193 series + 88 consensus = 281 pulls, 279 OK; only `ECPOUS 26/27` empty). Added in session 2: `INBGDRQY` (India y/y, bridges a base-year break), `TWRGSARP` (Taiwan SA level, now primary), `TWGDCONY` (Taiwan y/y check); bank company-basis NIM promoted to role `post` |
 | Non-Bloomberg sources | P1.7 ✅, P1.8 ✅ | `capreq.yaml` (MAS releases, Tier 1 + buffer); SingStat client — all 51 cross-checked series agree with Bloomberg |
 | Processing | P1.10–P1.13 ✅, P1.13a ◐, P1.14 ✅, P1.15 ✅ | Panel built: `data/processed/panel.parquet` 1980Q1–2026Q3, 11 columns, no interior gaps; foreign panel 60 series; `outputs/lineage.csv` 66 rows; `outputs/data_qa.html` — 94 anomalies (\|z\| > 4), **0 unexplained** |
-| Tests | — | 99 offline tests pass (1 skipped: live) + 1 live Bloomberg test; ruff clean |
+| Phase 2 — model core | P2.1–P2.11 ✅ | 37 equations + foreign block (103 variables with auxiliaries); Klein solver; exact-diffuse Kalman filter + DK smoother (matches statsmodels to 1e-9); IRFs, policy switch, anticipated/unanticipated simulation; `python run_sms.py --synthetic irf` works |
+| Tests | — | 145 offline tests pass (1 skipped: live) + 1 live Bloomberg test; ruff clean |
+
+### Session 3 (2026-10-28): Phase 2 — model core
+
+Built on branch `phase-2/model-core` (uncommitted), synthetic mode only, no Bloomberg:
+- `model/linear.py` (expression objects, auxiliary lead/lag chains, `H_m x(-1) + H_0 x + H_p E x(+1) + G e + d = 0`), `model/equations.py` (`SMSParams`, the 37 equations, foreign closures, policy switch), `model/steady_state.py`, `model/solver.py` (Klein), `model/kalman.py`, `model/state_space.py`, `model/irf.py`, `model/simulate.py`, `analysis/verification.py` (README benchmark table as checks), `config/placeholder_params.yaml`; `data/synthetic.py` now simulates the solved model; `run_sms.py irf` wired.
+- System size: 37 core + 5 foreign variables + 61 auxiliaries = **103**; 83 predetermined; 21 shocks (18 `RES_*` + 3 closure shocks). Unit roots: exactly 5 (`LGDP_BAR`, `LS_BAR`, `LZ_BAR`, `LCPIF`, `CAPREQ_BAR`) under endogenous policy, 6 under exogenous (`LS` becomes a random walk).
+- Timings: solve + 18 IRFs 0.08 s; Kalman filter on 124 quarters 0.09 s, filter + smoother 0.35 s.
+- **Finding — the GPM starting values are explosive.** With λ1 = 0.35 (backward-dominant Phillips curve) and β3 = 0.10, the model has a complex root pair at |λ| ≈ 1.03 (no stable solution). Cause: the nominal rate is set by UIP (eq 18), so higher inflation lowers the real rate and raises demand (a Walters-type loop); only the slow REER channel pulls inflation back. Fixes are a forward-looking Phillips curve (λ1 ≥ 0.5) or a small β3. A random search over GPM-plausible ranges (1,762 determinate draws) found 3 that pass every README benchmark; the placeholders are a rounded local refinement of one of them (all moves recorded as `TUNED` in the YAML). Notable: λ1 = 0.83, γ1 = 0.18, γ3 = 0.91, β3 = 0.08 < β4 = 0.27. With σ(RES_Y) = 0.30 the impact on the output gap is 0.36 (Chart 5.1: 0.34). Expect P3 IRF matching to move these.
+- **New inconsistency (Q11):** with `dot_lz_ss ≠ 0`, eq 18 gives `RR_ss = rr_bar_ss − dot_lz_ss` and eq 10 then needs `LZ_GAP_ss = β3·dot_lz_ss/β4 ≠ 0`. `SMSParams` rejects `dot_lz_ss ≠ 0` until resolved.
+- PDF consulted (README ambiguous) for: the sign of ω in eq 12 (text fits either sign → ω = −0.1 placeholder, sign free in P3), eq 18's form (README transcription confirmed), Chart 5.2 timing (confirms "S$NEER above baseline from the next quarter"), and section 6.2 (says nothing about whether the GDPF path is anticipated).
+
+### Phase 2 exit criteria
+
+| Criterion | Status |
+|---|---|
+| P2.3 steady-state residuals < 1e-10 (every equation, both policies, several anchors and periods) | ✅ `tests/test_equations.py` (max ≈ 2e-16) |
+| P2.5 3-equation NK model matches its closed form | ✅ `tests/test_solver.py` (to 1e-10) |
+| P2.7 Kalman filter/smoother vs statsmodels | ✅ `tests/test_kalman.py`: local linear trend (missing data), time-varying shock covariance, two series with mixed diffuse/stationary initialisation — llf, filtered, smoothed states and covariances to 1e-9 |
+| IRFs for all 18 shocks in < 1 s | ✅ 0.08 s including the solve (test asserts < 1 s) |
+| Qualitative signs match the README benchmark table (placeholders) | ✅ 23/23 statements; all 18 IRFs return to baseline under both policies |
 
 ### Session 2 (2026-10-27): audit of session 1, then Phase 1 completion
 
@@ -44,20 +65,21 @@ Fixed in session 2 (all with tests):
 | No `gap` / `check_units` entries on primary series | ❌ 3 NODX primaries (`SIEXTOID`, `SIEXTOPH`, `SIEXTOAU`) are `gap` — belongs to the P3.8 weights decision; the provisional YF uses total exports so the panel is unaffected. No `check_units` remain |
 | QA report has no unexplained anomalies | ✅ 94 flagged, all explained (`KNOWN_EVENTS` in `data/qa_report.py`) |
 
-### Still open after Phase 1 (decisions taken 2026-10-28; work scheduled)
+### Still open (decisions taken 2026-10-28; work scheduled)
 
 1. **Q10 — CSI definition (D3).** The CSI does not tighten in 1998 (−0.01 pp) or 2001 (+0.01); it does in 2008–09 (+0.40 blend, +0.17 spread-only). **Decided:** keep D3 through Phases 2–3; before P4, search the Terminal for a market-based lending spread (e.g. SGD corporate bond spreads) and compare it with D3 on the stress check. Stress table is in the QA report.
 2. **NODX gaps** (Philippines, Australia; India covers the replication sample) — **decided for P3.8:** NODX shares where available; PH and AU NODX imputed as their total exports × the average NODX / total-exports ratio of the other partners.
 3. **Q8 — expected US policy-rate path** — **decided for P5.6:** fed funds futures (generic `FF1`…`FF12 Comdty`, added to the registry when P5.6 starts).
 4. **Indonesia GDP level** — built from y/y with a flat anchor year; flagged in lineage; revisit with P3.9 (`IDGDQY` q/q NSA from 2008 could anchor it).
+5. **Q11 — `dot_lz_ss`** (new, session 3): must stay 0 until the eq 18 / eq 10 steady-state inconsistency is resolved; decide by P3.5 if the data suggest trend REER appreciation.
 
 ### Git state
 
-Branch `setup/phase-0` (not merged into `main`). Commits: `895151f` (Phase 0), `0cc7c1a` (P1.6b). **Everything from P1.3 onward is uncommitted**, including session 2. New since session 1: `data/qa_report.py`, `tests/test_process_data.py`, `tests/test_qa_report.py`. `git add -n .` lists no data, outputs or `tools/`.
+Phase 0–1 committed on `setup/phase-0` (HEAD `813b803`, not merged into `main`). Phase 2 is on branch **`phase-2/model-core`** (off `813b803`), **uncommitted**: modified `data/synthetic.py`, `run_sms.py`, `tests/test_synthetic.py`, this plan and the README; new `model/{linear,equations,steady_state,solver,kalman,state_space,irf,simulate}.py`, `analysis/verification.py`, `config/placeholder_params.yaml`, `tests/test_{equations,solver,kalman,state_space,irf_simulate}.py`.
 
 ### Open questions needing a user decision
 
-None at the moment. Q8, Q10 and the NODX treatment were decided 2026-10-28 (see the Decision log); their work is scheduled in P5.6, before P4 and in P3.8.
+- **Q11** (needed by P3.5, not blocking): how to resolve the `dot_lz_ss ≠ 0` steady-state inconsistency, if a non-zero trend REER appreciation is wanted. Options: keep `dot_lz_ss = 0`; accept a non-zero steady-state `LZ_GAP`; or add `DOT_LZ_BAR` to eq 18's risk premium (a spec change).
 
 ---
 
@@ -109,7 +131,7 @@ P7 Testing, validation & documentation runs alongside every phase
 - [x] **P0.4** `pyproject.toml` (metadata, dependencies read from `requirements.txt`, optional extras, ruff and pytest config). `ruff check .` passes.
 - [x] **P0.5** `tasks.py` (`test`, `lint`, `bloomberg`, `all` and the pipeline steps) forwarding to `run_sms.py`, whose steps `data`, `estimate`, `irf`, `simulate`, `backtest`, `report` are stubs naming the task that implements them. Every run writes `outputs/{run_id}/meta.json`.
 - [x] **P0.6** Bloomberg connectivity smoke test — `python -m data.check_bloomberg`, passed 2026-10-27 with `blpapi` 3.26.9.1 on Python 3.13. Its pulls go through the cache. With the Terminal logged in, the Desktop API (`C:\blp\DAPI`, already installed) listens on `localhost:8194`. Script: open a session, open `//blp/refdata`, pull `PX_LAST` for `USGG3M Index` over 5 days.
-- [x] **P0.7** Synthetic-data mode: `run_sms.py --synthetic` or `SMS_SYNTHETIC=1`. `data/synthetic.py` generates a seeded quarterly panel with the real panel's columns (`data/panel.py`: 6 observables, `YF`, `LCPIF`, `RR_US`, `RR_US_BAR`, `CAPREQ_BAR`); `data.bloomberg` refuses to open a session in this mode. Tests run in it by default; live tests use the `bloomberg` marker. Replace the AR(1) stand-ins with model-simulated data once Phase 2 exists.
+- [x] **P0.7** Synthetic-data mode: `run_sms.py --synthetic` or `SMS_SYNTHETIC=1`. `data/synthetic.py` generates a seeded quarterly panel with the real panel's columns (`data/panel.py`: 6 observables, `YF`, `LCPIF`, `RR_US`, `RR_US_BAR`, `CAPREQ_BAR`); `data.bloomberg` refuses to open a session in this mode. Tests run in it by default; live tests use the `bloomberg` marker. Session 3 (2026-10-28): the AR(1) stand-ins were replaced by a draw from the solved model at the placeholder parameters (`simulate_panel()` also returns every model state, for recovery tests); the AR(1) generator was removed.
 
 **Exit criteria:** ✅ met 2026-10-27 (27 tests pass; `check_bloomberg` returns data; `run_sms.py --synthetic` runs end to end as a stub). `pytest` runs (even with no tests yet); the Bloomberg smoke test returns data; `python run_sms.py --synthetic` runs end to end as a stub.
 
@@ -180,21 +202,21 @@ P7 Testing, validation & documentation runs alongside every phase
 
 **Goal:** a correct, tested implementation of the 37-equation system that produces IRFs for any parameter vector.
 
-- [ ] **P2.1** `model/equations.py`: `SMSParams` dataclass with every parameter from the README table, plus symbolic or matrix form of all equations. Follow the adopted resolutions in the README's inconsistencies table.
-- [ ] **P2.2** Rewrite in canonical linear RE form `A·E_t[x_{t+1}] = B·x_t + C·ε_t`:
+- [x] **P2.1** Done 2026-10-28. `SMSParams` (every README parameter, steady state and one σ per shock; `load()` reads `config/calibration.yaml` + `config/placeholder_params.yaml`; `sign_violations()` per the README table; rejects `dot_lz_ss ≠ 0`, Q11) and `equations()` = the 37 equations numbered as in the README with all adopted resolutions, plus the foreign block (PIEF, LCPIF closure, AR(1) closures for YF, RR_US_BAR and the RR_US gap). PIETAR/PIETARF kept as variables pinned to their steady states (Appendix B). Equations are written with small expression objects (`model/linear.py`). Original task: `model/equations.py`: `SMSParams` dataclass with every parameter from the README table, plus symbolic or matrix form of all equations. Follow the adopted resolutions in the README's inconsistencies table.
+- [x] **P2.2** Done 2026-10-28. `model/linear.expand()` adds `X_Lj` / `X_Fj` chains for every lag/lead beyond one period (`CSI_BAR_L1…L39`, `E_CSI_L1…L6`, `PIE_L1–L2`, `LGDP_L1–L3`, `LGDP_BAR_L1–L3`, `LS_L1–L3`, `Y_F1–F3`, `PIE4_F1–F2`): 103 variables, `H_m, H_0, H_p, G, d`. Levels stay in levels; the 5 unit roots sort with the predetermined block (tolerance 1 + 1e-6). Original task: Rewrite in canonical linear RE form `A·E_t[x_{t+1}] = B·x_t + C·ε_t`:
   - Auxiliary variables for multi-period leads (`Y(+4)` in eq 12, `PIE4(+3)` in eq 17) and lags (`CSI_BAR(-40)`, `E_CSI(-1…-7)`, `PIE(-1…-3)`, `LGDP(-4)`)
   - Non-stationary trends (`LGDP_BAR`, `LS_BAR`, `LZ_BAR`, `LCPI`, `LS`, `CAPREQ_BAR`) handled in levels: unit roots are allowed, and the BK count must treat them correctly
-- [ ] **P2.3** Steady state: analytic solution for the gaps (all zero) and growth rates. Unit test: plugging the steady state into every equation leaves residuals < 1e-10.
-- [ ] **P2.4** `model/solver.py`: Klein (2000) solution via `scipy.linalg.ordqz`, sorting eigenvalues inside the unit circle (with a tolerance of 1 + 1e-6 for unit roots). Return the state transition `T`, shock impact `R`, and a BK flag (determinate / indeterminate / explosive).
-- [ ] **P2.5** Cross-check the solver on a 3-equation New Keynesian model with a known closed-form solution.
-- [ ] **P2.6** `model/state_space.py`: measurement equations for the 6 observables (no measurement error by default; optional small measurement error for `CSI`). Exogenous foreign inputs enter as observed variables with AR(1) closure processes.
-- [ ] **P2.7** Kalman filter and RTS smoother with diffuse initialisation for unit-root states (exact diffuse or a large-κ approximation), supporting a time-varying shock covariance for the COVID variance scaling (D5). Unit test against `statsmodels` `UnobservedComponents` on a local-linear-trend model.
-- [ ] **P2.8** IRF engine: one-σ shock to any `RES_*`, 40-quarter horizon, outputs in the units of the MAS charts (% deviation for levels, percentage-point difference for rates).
-- [ ] **P2.9** Policy switch: `policy="endogenous" | "exogenous"`. Exogenous holds `LS` on its baseline path by solving for the `RES_DOT_LS` sequence (or replacing eq 17).
-- [ ] **P2.10** Deterministic simulation with anticipated or unanticipated exogenous paths — needed for the foreign-demand scenario in Chart 6.1. Implement both (anticipated paths need a stacked-time or news-shock approach).
-- [ ] **P2.11** Smoke run with GPM-style placeholder parameters: all six IRFs return to baseline and BK holds.
+- [x] **P2.3** Done 2026-10-28. `model/steady_state.py`: analytic level + per-quarter growth for every variable (unit-root levels set by `anchors`, default 0 and CAPREQ_BAR = θ4); residuals ≈ 2e-16 (test: < 1e-10, both policies, several anchors and periods). Original task: Steady state: analytic solution for the gaps (all zero) and growth rates. Unit test: plugging the steady state into every equation leaves residuals < 1e-10.
+- [x] **P2.4** Done 2026-10-28. `klein()` on `w_t = [x^b_{t-1}; x_t]` via `ordqz` (complex, stable first); flags `determinate` / `indeterminate` (too many stable roots, 0/0 pencil, Z11 rank failure) / `explosive`; also returns `Phi = −(H_p T + H_0)⁻¹ H_p` for anticipated shocks. `solve(p, policy)` adds the levels constant `c = x̄_1 − T x̄_0` (checked: `(I − T) g = 0`). Original task: `model/solver.py`: Klein (2000) solution via `scipy.linalg.ordqz`, sorting eigenvalues inside the unit circle (with a tolerance of 1 + 1e-6 for unit roots). Return the state transition `T`, shock impact `R`, and a BK flag (determinate / indeterminate / explosive).
+- [x] **P2.5** Done 2026-10-28. Galí-style NK model with AR(1) demand and cost-push shocks: T and R equal the undetermined-coefficients solution to 1e-10; φπ = 0.5 flagged indeterminate; unit-root and explosive AR cases flagged correctly. Original task: Cross-check the solver on a 3-equation New Keynesian model with a known closed-form solution.
+- [x] **P2.6** Done 2026-10-28. State = all 103 model variables; Z maps the 11 panel columns one to one (6 observables + YF, LCPIF, RR_US, RR_US_BAR, CAPREQ_BAR); `csi_error` adds measurement error on CSI only. On the simulated panel the smoother reproduces the observables exactly and recovers Y, LGDP_BAR, LZ_BAR, UNR_GAP with correlation > 0.9. Original task: `model/state_space.py`: measurement equations for the 6 observables (no measurement error by default; optional small measurement error for `CSI`). Exogenous foreign inputs enter as observed variables with AR(1) closure processes.
+- [x] **P2.7** Done 2026-10-28. `model/kalman.py`: univariate exact-diffuse filter (P∞ from the unit-root Schur block of T, P* from a Lyapunov solve on the stable block), missing values skipped, time-varying Q via `shock_scale` (D5); Durbin–Koopman smoother (session-3 decision: same result as RTS without inverting P). Matches statsmodels (llf, filtered/smoothed states and covariances to 1e-9) for a local linear trend with missing data, with time-varying Q, and for two series with mixed diffuse/stationary states. Original task: Kalman filter and RTS smoother with diffuse initialisation for unit-root states (exact diffuse or a large-κ approximation), supporting a time-varying shock covariance for the COVID variance scaling (D5). Unit test against `statsmodels` `UnobservedComponents` on a local-linear-trend model.
+- [x] **P2.8** Done 2026-10-28. `model/irf.py`: `irfs(sol)` → {shock: DataFrame h = 0…40 (0 = impact) × variables}, one-σ shocks; 100·ln levels in % deviation, rates/gaps in pp (`UNITS`); `to_long()` for saving. 18 IRFs + solve in 0.08 s. Original task: IRF engine: one-σ shock to any `RES_*`, 40-quarter horizon, outputs in the units of the MAS charts (% deviation for levels, percentage-point difference for rates).
+- [x] **P2.9** Done 2026-10-28. `solve(p, policy="exogenous")` replaces eq 17 with `DOT_LS = DOT_LS_BAR_ss + RES_DOT_LS` (session-3 decision); LS stays on baseline for every other shock. Test: equals the endogenous model with LS exogenised through an anticipated RES_DOT_LS path (160 quarters) to 1e-6 over 40 quarters. Original task: Policy switch: `policy="endogenous" | "exogenous"`. Exogenous holds `LS` on its baseline path by solving for the `RES_DOT_LS` sequence (or replacing eq 17).
+- [x] **P2.10** Done 2026-10-28. `model/simulate.py`: unanticipated (`x_t = T x_{t-1} + R e_t`) and anticipated (news-shock expansion with Phi, session-3 decision) paths; exogenised variables (`exog={"YF": (path, "RES_YF")}`) hit exactly by solving for the shock path. Anticipated paths match a sparse stacked-time perfect-foresight solve of the full SMS to 1e-8. Original task: Deterministic simulation with anticipated or unanticipated exogenous paths — needed for the foreign-demand scenario in Chart 6.1. Implement both (anticipated paths need a stacked-time or news-shock approach).
+- [x] **P2.11** Done 2026-10-28. `config/placeholder_params.yaml` (values + sources; GPM starting values were explosive, so the values were tuned as recorded there and in the session 3 notes). BK holds under both policies; all 23 README benchmark statements pass (`analysis/verification.py`); all 18 IRFs return to baseline (5% of peak at h = 40; RES_CSI_BAR / RES_CAPREQ_BAR at h = 80 because of eq 1's 40-quarter drag). `python run_sms.py --synthetic irf` writes `outputs/{run_id}/irf.parquet` and prints the checks. Original task: Smoke run with GPM-style placeholder parameters: all six IRFs return to baseline and BK holds.
 
-**Exit criteria:** the unit tests for P2.3, P2.5 and P2.7 pass; IRFs for all 18 shocks run in < 1 s; qualitative signs match the README benchmark table using placeholder parameters.
+**Exit criteria:** ✅ met 2026-10-28 (see [Phase 2 exit criteria](#phase-2-exit-criteria)). The unit tests for P2.3, P2.5 and P2.7 pass; IRFs for all 18 shocks run in < 1 s; qualitative signs match the README benchmark table using placeholder parameters.
 
 ---
 
@@ -433,9 +455,9 @@ Output format is a **static HTML report per run** (D7) — no live app. Interact
 
 ## Phase 7 — Testing, validation and documentation (runs throughout)
 
-- [ ] **P7.1** Unit tests: steady-state residuals, identities hold in simulated paths, BK on known cases, Kalman vs `statsmodels`, the transformations in P1.13, and the growth conversions in P5.8.
+- [~] **P7.1** Session 3: steady-state residuals, identities along IRFs and smoothed paths, BK on known cases, Kalman vs `statsmodels` done; P1.13 transformations done in Phase 1; P5.8 conversions pending. Original task: Unit tests: steady-state residuals, identities hold in simulated paths, BK on known cases, Kalman vs `statsmodels`, the transformations in P1.13, and the growth conversions in P5.8.
 - [ ] **P7.2** Regression tests: IRFs at a frozen parameter vector match stored values (to 1e-8).
-- [ ] **P7.3** Validation checklist in `run_sms.py`, which prints pass/fail for:
+- [~] **P7.3** Session 3: `analysis/verification.py` encodes the IRF benchmark table and the return-to-baseline / BK checks, printed by `run_sms.py irf`; text targets, Chart 6.1, MCMC and backtest checks pending. Original task: Validation checklist in `run_sms.py`, which prints pass/fail for:
   - Every qualitative IRF property in the README benchmark table
   - Hard text targets within tolerance (P3.2)
   - Chart 6.1 targets under both policy settings
@@ -481,6 +503,7 @@ Every run records the data vintage, config file hashes, git commit and random se
 | Q8 | Source for the expected US policy-rate path, since `ECPOUS {yy}` has no data: find the field that carries it, or use fed funds futures / OIS | P5.6 | Resolved 2026-10-28 → fed funds futures (`FF1`…`FF12 Comdty`), implemented in P5.6 |
 | Q9 | X-13 hangs on some NSA CPI series (Hong Kong > 23 min, Indonesia > 60 s): per-call time limit with STL fallback (recorded per series), or restricted X-13 settings for those series | P1.13 | Resolved 2026-10-27 → 300 s limit + STL fallback (hang not reproduced: all series finish, slowest 74 s) |
 | Q10 | CSI definition: the D3 blend does not tighten in 1998 or 2001 (posted-rate spread is sticky and moves with rate cuts; NIM is negatively correlated with it). Keep D3, or redefine (e.g. a market-based lending spread)? | P4 | Decided 2026-10-28 → keep D3 through Phases 2–3; before P4 compare with a market-based lending spread (evidence in `outputs/data_qa.html`) |
+| Q11 | Steady state with trend REER appreciation: with `dot_lz_ss ≠ 0`, eq 18 gives `RR_ss = rr_bar_ss − dot_lz_ss`, so eq 10 needs `LZ_GAP_ss = β3·dot_lz_ss/β4 ≠ 0` (gaps not zero; README check `RR = rr_bar_ss` fails). Keep `dot_lz_ss = 0`, accept a non-zero steady-state gap, or add `DOT_LZ_BAR` to eq 18's risk premium? | P3.5 | Open (found 2026-10-28). `SMSParams` rejects `dot_lz_ss ≠ 0` meanwhile |
 
 ---
 
@@ -543,3 +566,17 @@ Add one row per decision, newest at the bottom.
 | 2026-10-28 | Q8 | Expected US policy-rate path for P5.6 = fed funds futures (generic `FF1`…`FF12 Comdty`), read as of each forecast date | User choice. Long history and as-of values, so backtest variant (c) uses what was known at each origin; `ECPOUS` has no data |
 | 2026-10-28 | P3.8 | NODX weights: NODX shares where available; Philippines and Australia NODX imputed as total exports × the average NODX / total-exports ratio of the other partners (India's NODX covers the replication sample) | User choice. Keeps every partner in `ω_i` on a domestic-exports basis without dropping ~6% of trade |
 | 2026-10-28 | P1.7 | `CAPREQ_BAR` post-2019 minima reconfirmed (CET1 6.5 / Tier 1 8.0 / Total 10.0%, CCB 2.5%, no D-SIB buffer) from DBS's 30 Jun 2026 Pillar 3 disclosure on the Notice 637 Annex 11A template; no data change | Closes the P1.7 note; the 2024–26 Notice versions changed risk-weighting, the countercyclical-buffer calculation and AT1/Tier 2 instruments, not the minima |
+| 2026-10-28 | Phase 2 | Phase 2 work on branch `phase-2/model-core` off `setup/phase-0` (`813b803`); uncommitted until the user asks | User choice |
+| 2026-10-28 | P2.11 | Placeholder parameters live in `config/placeholder_params.yaml` (value + source per entry); `SMSParams.load()` takes steady states from `calibration.yaml` and fills its nulls (`RR_US_BAR_SS` = 0.5, θ3 = 2.0, θ4 = 10.5) from the placeholder file. Sources: GPM (Carabenciov et al. 2008, 2013), Berg–Karam–Laxton (2006), Parrado (2004), BCBS LEI (2010) for μ and θ2 | User choice. Keeps guesses apart from data-calibrated steady states (P3.5) and priors (P3); the file is in the run's config hashes |
+| 2026-10-28 | P2.11 | Placeholder values tuned away from the cited starting values (marked `TUNED` in the YAML): λ1 0.35→0.83, λ2 0.10→0.36, λ3 0.20→0.46, β1 0.75→0.44, β2 0.10→0.33, β3 0.10→0.08, β4 0.15→0.27, γ1 0.70→0.18, γ2 1.5→1.1, γ3 0.10→0.91, γ4 0.5→0.36, κ 0.5→0.54, ψ1 0.6→0.42, α3 = α4 = ψ2 0.1→0.2 | Starting values were explosive (complex root pair of modulus ≈ 1.03 from the UIP-set real-rate loop) and missed Chart 5.2's timing; chosen from a random search over GPM-plausible ranges as a set passing BK under both policies, all 23 benchmark statements and return-to-baseline. Within the approved "tuned only as far as needed" scope; P3 replaces them |
+| 2026-10-28 | Q11 | `dot_lz_ss` must be 0 (`SMSParams` raises otherwise) until Q11 is resolved; new row in the README inconsistencies table | User choice. Current calibration already has 0; avoids a silent non-zero steady-state gap |
+| 2026-10-28 | P2.1 | ω (eq 12) placeholder −0.1 (countercyclical spreads); sign left free for the P3 priors. CSI_GAP feeds nothing back, so ω only affects CSI | User choice. PDF wording ("move in line with the future output gap" / "tightened … as a result of future economic conditions") fits either sign |
+| 2026-10-28 | P2.6 | Foreign closures (GPM-style gap/trend split): `YF = ρ_YF·YF(-1) + RES_YF`; `RR_US_BAR = ρ·RR_US_BAR_SS + (1−ρ)·RR_US_BAR(-1) + RES_RR_US_BAR` (eq 5 form); `RR_US − RR_US_BAR` AR(1) with `RES_RR_US`; LCPIF keeps the README closure. 21 shocks in total; IRF engine reports the 18 `RES_*` by default | User choice |
+| 2026-10-28 | P2.1 | PIETAR and PIETARF kept as model variables pinned to their steady states (Appendix B lists them as equations), giving exactly 37 core equations | Fidelity to the source listing; they are constants in deviation form |
+| 2026-10-28 | P2.7 | Exact diffuse initialisation (Durbin–Koopman, univariate treatment); P∞ spans T's unit-root Schur block, P* from a Lyapunov solve on the stable block; diffuse log-likelihood as statsmodels (−½·log 2πF∞ for informative diffuse steps) | User choice. No arbitrary κ; accurate with no measurement error |
+| 2026-10-28 | P2.7 | Smoother = Durbin–Koopman backward recursions (with the exact-diffuse extension) instead of literal RTS | User choice. Identical smoothed moments to RTS, no inversion of the singular predicted covariances; matches statsmodels |
+| 2026-10-28 | P2.10 | Anticipated paths by news-shock expansion `Σ Φ^j R e_{t+j}` from the Klein solution; exogenised paths solved for the shock sequence; stacked-time solve used only as a test cross-check | User choice. Exact for the linear model, fast, reusable for conditional forecasts (P5.6) |
+| 2026-10-28 | P2.9 | `policy="exogenous"` = a second solved model with eq 17 replaced by `DOT_LS = DOT_LS_BAR_ss + RES_DOT_LS` | User choice. Works for IRFs and simulations alike; equals an anticipated RES_DOT_LS path that holds LS (tested) |
+| 2026-10-28 | P0.7 | Synthetic panel = one draw from the solved model at the placeholder parameters (levels anchored to GDP ≈ S$60bn/quarter and price indices ≈ 100, 20-quarter burn-in; CAPREQ_BAR step 6.0 → 6.5 in 2013Q1 as a single RES_CAPREQ_BAR shock); AR(1) generator removed; panel contract unchanged | User choice. Lets later phases test state and parameter recovery against known truth |
+| 2026-10-28 | P2.4 | Levels solved as deviations from the analytic steady-state path; levels constant `c = x̄_1 − T x̄_0` | Klein works on deviations; the constant reproduces the balanced-growth path exactly (tested) |
+| 2026-10-28 | P2.11 | Return-to-baseline check: at h = 40 every stationary response within 5% of its peak; levels settle (permanent shocks) or return; RES_CSI_BAR and RES_CAPREQ_BAR checked at h = 80 (eq 1's drag lasts exactly 40 quarters); under exogenous policy LS_GAP is non-stationary and RES_DOT_LS permanent. Benchmark statements encoded as sign/shape tests (`analysis/verification.py`), h = 0 = impact quarter | Makes the README's qualitative table and sanity checks testable; the exceptions follow from the model's structure |

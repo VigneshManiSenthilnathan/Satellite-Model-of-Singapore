@@ -11,16 +11,20 @@ Source documents (in `resources/`):
 > 2. *MAS (2011). "An Overview of the Satellite Model of Singapore." Macroeconomic Review, Vol. X(2), Special Feature A.*
 >    `resources/Overview of SMS.pdf` — non-technical overview, earlier (GPM6-era) simulation results
 
-> **Status:** Phase 0 is complete and Phase 1 (data layer) is in progress. Built
-> so far: the Bloomberg wrapper and cache (`data/bloomberg.py`), the ticker
-> registry and its loader (`config/tickers.yaml`, `data/tickers.py`), data
-> collection, the SingStat cross-check, the capital-requirement timeline,
-> seasonal adjustment, the RS splice, the S$NEER validation, a synthetic-data
-> mode, the model-ready panel (`data/process_data.py`, 1980Q1–2026Q3) with its
-> lineage table and data QA report (`data/qa_report.py`), and a `run_sms.py`
-> runner whose model steps are still stubs. Phase 1 is complete apart from the
-> NODX partner gaps (handled with the trade weights in Phase 3). The model,
-> estimation and analysis packages are empty. Progress is tracked in
+> **Status:** Phases 0–2 are complete. Phase 1 built the data layer: the
+> Bloomberg wrapper and cache, the ticker registry, data collection, the
+> SingStat cross-check, the capital-requirement timeline, seasonal adjustment,
+> the RS splice, the S$NEER validation, and the model-ready panel
+> (`data/process_data.py`, 1980Q1–2026Q3) with its lineage table and QA report.
+> The NODX partner gaps are left for the Phase 3 trade weights. Phase 2 built
+> the model core (`model/`): the 37 equations plus the foreign block, the
+> steady state, a Klein solver, an exact-diffuse Kalman filter and smoother,
+> IRFs, the policy switch, and anticipated/unanticipated simulation. It runs
+> on **placeholder parameters** (`config/placeholder_params.yaml`), not
+> estimates. `python run_sms.py --synthetic irf` produces the 18 IRFs and
+> checks them against the benchmark table below. The synthetic panel is now
+> simulated from the solved model. Estimation, scenarios, backtest and report
+> are still stubs. Progress is tracked in
 > [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
 ---
@@ -220,6 +224,7 @@ replication follows Appendix B unless noted.
 | Unemployment gap sign | UNR_GAP = UNR_BAR − UNR | UNR = UNR_BAR + UNR_GAP | Appendix (UNR_GAP = UNR − UNR_BAR, so α2 < 0) |
 | LCPIF closure | — | `LCPIF(-1) − PIETARF/4` as printed | `+PIETARF/4` (the printed minus is inconsistent with PIEF converging to PIETARF) |
 | Capital-requirement shock name | RES_CAPREQ_BAR | RES_CAPREP_BAR | RES_CAPREQ_BAR (typo) |
+| Steady state with trend REER appreciation (found in replication, not a text/appendix difference) | — | With `dot_lz_ss ≠ 0`, eq (18) gives `RR_ss = rr_bar_ss − dot_lz_ss`, so eq (10) needs `LZ_GAP_ss = β3·dot_lz_ss/β4 ≠ 0` | `dot_lz_ss = 0` required for now (open question Q11 in the plan) |
 
 `RES_PIE` enters with a negative sign in both versions; keep that sign so that
 IRF directions match Chart 5.2.
@@ -254,13 +259,13 @@ Folders and files marked ✓ exist; the rest are planned.
 
 ```
 Satellite-Model-of-Singapore/
-├── config/                     # ✓ tickers.yaml (Bloomberg registry), calibration, priors, blocs, capreq
+├── config/                     # ✓ tickers.yaml (Bloomberg registry), calibration, placeholder_params, priors, blocs, capreq
 ├── data/
 │   ├── bloomberg.py            # ✓ Bloomberg Desktop API wrapper + parquet cache, session-drop retry
 │   ├── check_bloomberg.py      # ✓ connectivity smoke test
 │   ├── tickers.py              # ✓ loader for config/tickers.yaml
 │   ├── panel.py                # ✓ panel columns, load_panel(), synthetic-mode switch
-│   ├── synthetic.py            # ✓ seeded synthetic panel (no Bloomberg needed)
+│   ├── synthetic.py            # ✓ seeded synthetic panel simulated from the solved model (no Bloomberg)
 │   ├── collect_data.py         # ✓ Pull every registry series through bloomberg.py + re-verify registry
 │   ├── singstat.py             # ✓ SingStat Table Builder client + cross-check vs Bloomberg
 │   ├── capreq.py               # ✓ Quarterly CAPREQ_BAR from config/capreq.yaml
@@ -273,9 +278,14 @@ Satellite-Model-of-Singapore/
 │   ├── processed/              # Transformed quarterly panel     (git-ignored)
 │   └── foreign/                # GPM7 bloc data                  (git-ignored)
 ├── model/
-│   ├── equations.py            # Full 37-equation system + SMSParams dataclass
-│   ├── state_space.py          # Kalman filter / smoother
-│   ├── solver.py               # Rational-expectations solution + IRF engine
+│   ├── linear.py               # ✓ Expression objects, auxiliary lead/lag chains, canonical matrices
+│   ├── equations.py            # ✓ SMSParams + the 37 equations, foreign closures, policy switch
+│   ├── steady_state.py         # ✓ Analytic steady state (zero gaps, balanced growth)
+│   ├── solver.py               # ✓ Klein (2000) rational-expectations solution, BK check
+│   ├── kalman.py               # ✓ Exact-diffuse Kalman filter + Durbin–Koopman smoother
+│   ├── state_space.py          # ✓ Measurement equations for the panel
+│   ├── irf.py                  # ✓ One-sigma impulse responses
+│   ├── simulate.py             # ✓ Deterministic simulation, anticipated / unanticipated, exogenised paths
 │   └── __init__.py
 ├── estimation/
 │   ├── priors.py               # Prior distributions for all parameters
@@ -283,6 +293,7 @@ Satellite-Model-of-Singapore/
 │   ├── diagnostics.py          # R-hat, ESS, trace plots
 │   └── __init__.py
 ├── analysis/
+│   ├── verification.py         # ✓ README benchmark table and sanity checks as code
 │   ├── irf.py                  # Impulse response functions (Charts 5.1–5.6)
 │   ├── simulation.py           # Foreign-demand shock, exogenous vs endogenous policy (Chart 6.1)
 │   ├── plots.py                # Shared plotting utilities
@@ -301,7 +312,7 @@ Satellite-Model-of-Singapore/
 ├── resources/
 │   ├── The Satellite Model of Singapore SMS A Technical Overview.pdf
 │   └── Overview of SMS.pdf
-├── run_sms.py                  # ✓ End-to-end pipeline runner (steps are stubs for now)
+├── run_sms.py                  # ✓ End-to-end pipeline runner (data and irf built; other steps stubs)
 ├── tasks.py                    # ✓ Developer tasks: test, lint, bloomberg, pipeline steps
 ├── pyproject.toml              # ✓ Project metadata, ruff and pytest config, optional extras
 ├── requirements.txt            # ✓ Exact pins for Python 3.13
@@ -328,8 +339,12 @@ as chains of auxiliary one-period-ahead variables.
 ### Measurement equations
 The six domestic observables map one-to-one to model variables with no
 measurement error: `LGDP`, `UNR`, `LCPI` (or `PIE`), `RS`, `LS`, `CSI`. The
-foreign variables (`YF`, `LCPIF`/`PIEF`, `RR_US`, `RR_US_BAR`) are treated as
-observed exogenous inputs. The Kalman smoother then recovers `LGDP_BAR`, `G`,
+foreign variables (`YF`, `LCPIF`/`PIEF`, `RR_US`, `RR_US_BAR`) and
+`CAPREQ_BAR` are treated as observed exogenous inputs. The replication closes
+them with `YF` AR(1), `RR_US_BAR` reverting to `RR_US_BAR_SS` (same form as
+eq 5), an AR(1) `RR_US − RR_US_BAR` gap, the LCPIF closure above, and
+`CAPREQ_BAR` as a random walk. An optional small measurement error on `CSI`
+is available. The Kalman smoother then recovers `LGDP_BAR`, `G`,
 `UNR_BAR`, `RR_BAR`, `LS_BAR`, `LZ_BAR` and `CSI_BAR`. Initialise the
 non-stationary trends with a diffuse prior.
 
@@ -337,7 +352,9 @@ non-stationary trends with a diffuse prior.
 Section 6 needs two policy settings:
 - **Endogenous**: eq (17) active.
 - **Exogenous**: hold `LS` at its baseline path by dropping eq (17), or by
-  solving for the `RES_DOT_LS` sequence that keeps `LS` on baseline.
+  solving for the `RES_DOT_LS` sequence that keeps `LS` on baseline. The
+  replication replaces eq (17) with `DOT_LS = DOT_LS_BAR_ss + RES_DOT_LS`. A
+  test confirms that this matches the second method.
 
 ### Calibration of capital requirements
 θ3 and θ4 are calibrated to the Tier-1 capital requirement current at the time
@@ -384,7 +401,7 @@ chart extraction in P3.1).
 ### 2. Run the full pipeline (end-to-end demo)
 
 ```bash
-python run_sms.py --synthetic       # no Bloomberg needed; steps after `data` are stubs for now
+python run_sms.py --synthetic       # no Bloomberg needed; `data` and `irf` run, later steps are stubs
 python run_sms.py                   # real data (needs data/processed/panel.parquet, P1.13)
 python run_sms.py --synthetic irf   # a single step: data, estimate, irf, simulate, backtest, report
 ```
@@ -458,9 +475,14 @@ assumptions made for this replication and should be revisited.
 | `rr_bar_ss` | 1.5% | Steady-state equilibrium real interest rate | Assumption |
 | `PIETAR_SS` | 2.0% | Domestic inflation anchor | Assumption. MAS has no formal target; ~2% core inflation is generally treated as consistent with medium-term price stability |
 | `PIETARF_SS` | 2.0% | Foreign inflation target | Assumption |
-| `RR_US_BAR_SS` | — | Steady-state US equilibrium real rate | Must be set. Note that `rr_bar_ss − RR_US_BAR_SS` is the steady-state Singapore risk premium/discount in eq (18) |
-| `dot_lz_ss` | 0.0% | Steady-state REER appreciation | Assumption; a positive value captures Balassa–Samuelson trend appreciation |
-| `θ3`, `θ4` | — | Capital-requirement calibration | Prevailing Tier-1 requirement |
+| `RR_US_BAR_SS` | 0.5% (placeholder) | Steady-state US equilibrium real rate | Must be set (P3.5). Note that `rr_bar_ss − RR_US_BAR_SS` is the steady-state Singapore risk premium/discount in eq (18) |
+| `dot_lz_ss` | 0.0% | Steady-state REER appreciation | Assumption; a positive value would capture Balassa–Samuelson trend appreciation but implies a non-zero steady-state `LZ_GAP` (see the inconsistencies table), so it must stay 0 for now |
+| `θ3`, `θ4` | 2.0, 10.5 (placeholders) | Capital-requirement calibration | Prevailing Tier-1 requirement: θ4 = Tier 1 + conservation buffer since 2019 (10.5%), θ3 = CSI level at θ4 (set from data in P3.5) |
+
+The behavioural parameters and shock sizes used before estimation are
+**placeholders** in `config/placeholder_params.yaml`. Each one has its
+source; values that had to move from their GPM starting points so that the
+model is determinate and matches the benchmark signs are marked `TUNED`.
 
 Steady-state consistency: `DOT_LS_BAR_ss = dot_lz_ss + PIETARF_SS − PIETAR_SS`.
 
