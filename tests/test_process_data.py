@@ -5,16 +5,17 @@ import pandas as pd
 import pytest
 
 from data import collect_data, process_data, seasonal
+from data.foreign_blocs import weighted_mean
 from data.panel import COLUMNS
 from data.process_data import (
     _contiguous_tail,
     _regular_until,
+    backcast_yoy,
     bridge_break,
     build_csi,
     build_panel,
     chain,
     chain_yoy,
-    weighted,
 )
 
 
@@ -53,15 +54,25 @@ def test_chain_yoy_anchor_year():
     assert level.iloc[8] == pytest.approx(110.0)
 
 
-def test_weighted_renormalises_and_requires_coverage():
+def test_weighted_mean_renormalises_and_requires_coverage():
     frame = pd.DataFrame({"a": [1.0, 1.0, np.nan], "b": [3.0, np.nan, np.nan], "c": [np.nan] * 3},
                          index=pd.period_range("2000Q1", periods=3, freq="Q"))
     w = pd.Series({"a": 0.5, "b": 0.3, "c": 0.2})
-    out = weighted(frame, w)
+    out = weighted_mean(frame, w)
     assert out.iloc[0] == pytest.approx((0.5 * 1 + 0.3 * 3) / 0.8)
     assert out.iloc[1] == pytest.approx(1.0)                      # a alone covers 0.5 >= half
-    assert len(out) == 2                                          # nothing quoted in the third period
-    assert len(weighted(frame, w, min_weight=0.6)) == 1
+    assert out.notna().sum() == 2                                 # nothing quoted in the third period
+    assert weighted_mean(frame, w, min_weight=0.6).notna().sum() == 1
+
+
+def test_backcast_yoy_extends_level_with_growth():
+    level = _q([100.0, 101.0, 102.0, 103.0], start="2001Q1")
+    yoy = _q([5.0] * 8, start="2000Q1")
+    out = backcast_yoy(level, yoy, 4)
+    assert out.index[0] == pd.Period("1999Q1", "Q") and len(out) == 12   # y/y at t dates the level at t-4
+    assert out.loc["2000Q1"] == pytest.approx(100.0 / 1.05)
+    assert out.loc["1999Q1"] == pytest.approx(100.0 / 1.05**2)
+    assert (out.loc["2001Q1":] == level).all()                   # the primary is untouched
 
 
 def test_build_csi_blend_and_spread():
@@ -133,6 +144,7 @@ REGISTRY = {
             _row("BANK", "CSI", "Q", sa=False, form="rate", role="post", field="COMP")],
     },
     "trade": {
+        "nodx_by_partner": [{"ticker": "NUS", "partner": "US"}, {"ticker": "NJP", "partner": "JA"}],
         "total_exports_by_partner": [{"ticker": "XUS", "partner": "US"}, {"ticker": "XJP", "partner": "JA"}],
         "imports_by_partner": [{"ticker": "MUS", "partner": "US"}, {"ticker": "MJP", "partner": "JA"}],
     },
@@ -166,13 +178,21 @@ def fake_load_series(ticker, freq, field="PX_LAST", vintage=None):
     return s
 
 
+BLOCS = {"blocs": {"US": {"members": ["US"]}, "JA": {"members": ["JP"]}},
+         "weight_years": [2003, 2013], "rolling_years": 3}
+_YEARS = pd.Index(range(1995, 2021), name="year")
+PUBLIC = {"ppp": pd.DataFrame({"US": 20.0, "JP": 5.0}, index=_YEARS),
+          "gaps": pd.DataFrame({"US": 0.5, "JP": -0.5}, index=_YEARS),
+          "tiva": pd.DataFrame({"US": 300.0, "JP": 100.0}, index=_YEARS)}
+
+
 @pytest.fixture
 def built(monkeypatch):
     monkeypatch.setattr(process_data, "load_series", fake_load_series)
     monkeypatch.setattr(collect_data, "load_series", fake_load_series)       # build_rs imports it lazily
     monkeypatch.setattr(process_data, "list_vintages", lambda: ["2026-10-27"])
     monkeypatch.setattr(process_data, "adjust", lambda s: seasonal.adjust(s, "stl"))
-    return build_panel(registry=REGISTRY)
+    return build_panel(registry=REGISTRY, blocs=BLOCS, public=PUBLIC)
 
 
 def test_build_panel_contract(built):
@@ -180,9 +200,9 @@ def test_build_panel_contract(built):
     assert list(panel.columns) == COLUMNS
     assert isinstance(panel.index, pd.PeriodIndex) and panel.index.name == "quarter"
     assert panel.index.is_monotonic_increasing and foreign.index.is_monotonic_increasing
-    assert meta["vintage"] == "2026-10-27" and meta["provisional"] == ["YF", "LCPIF"]
+    assert meta["vintage"] == "2026-10-27" and meta["provisional"] == []
     assert set(lineage["var"]) >= set(COLUMNS)
-    assert lineage.loc[lineage["var"].isin(["YF", "LCPIF"]), "provisional"].all()
+    assert not lineage["provisional"].any()
     assert meta["seasonal_adjustment"] == {"JPCPI": "stl"}
 
 
@@ -211,8 +231,13 @@ def test_build_panel_nim_continues_past_sparse_tail(built):
 
 def test_build_panel_foreign_inputs(built):
     panel, foreign, _, meta = built
-    assert {"LGDP_US", "GAP_US", "LCPI_JP", "GAP_JP"} <= set(foreign.columns)
+    expected = {"LGDP_US", "GAP_US", "LCPI_JP", "GAP_JP", "GAP_US_hp", "GAP_JA_weo", "YF_hp1s"}
+    assert expected <= set(foreign.columns) and foreign.columns.is_unique      # bloc US vs country US
+    assert not set(foreign.columns) & set(panel.columns)                       # QA concatenates both
     assert sum(meta["weights"]["omega"].values()) == pytest.approx(1.0, abs=1e-3)
+    assert set(meta["weights"]["omega"]) == {"US", "JA"}
+    np.testing.assert_allclose(foreign["YF_hp"].dropna(), panel["YF"].dropna())        # primary YF = hp gaps
+    assert foreign["GAP_US_weo"].dropna().round(9).eq(0.5).all()                       # WEO gap interpolated
     yf = panel["YF"].dropna()
     assert abs(yf.mean()) < 1.0                          # HP gaps average out near zero
     assert panel["LCPIF"].dropna().index.is_monotonic_increasing

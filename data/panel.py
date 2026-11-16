@@ -10,12 +10,14 @@ generated data and ``data.bloomberg`` refuses to open a session, so the whole
 pipeline runs without a Terminal.
 """
 
+import json
 import os
 from pathlib import Path
 
 import pandas as pd
 
 PANEL_PATH = Path(__file__).resolve().parent / "processed" / "panel.parquet"
+PANEL_META_PATH = PANEL_PATH.with_suffix(".json")
 
 OBSERVABLES = ["LGDP", "UNR", "LCPI", "RS", "LS", "CSI"]
 FOREIGN_INPUTS = ["YF", "LCPIF", "RR_US", "RR_US_BAR"]
@@ -42,3 +44,12 @@ def load_panel(seed=0):
             f"or run in synthetic mode (--synthetic or {SYNTHETIC_ENV}=1)."
         )
     return pd.read_parquet(PANEL_PATH)
+
+
+def panel_vintage(seed=0, meta_path=PANEL_META_PATH):
+    """The data vintage of the panel load_panel() returns: from panel.json, or 'synthetic (seed N)' (P3.0)."""
+    if synthetic_mode():
+        return f"synthetic (seed {seed})"
+    if not meta_path.exists():
+        return None
+    return json.loads(meta_path.read_text()).get("vintage")

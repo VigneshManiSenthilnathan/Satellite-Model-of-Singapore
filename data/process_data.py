@@ -10,15 +10,16 @@ the panel in data/panel.py's contract, using the README transformations:
     LS          100*ln S$NEER -- BIS broad NEER, IMF NEER ratio-spliced before 1994 (D2)
     CSI         credit spread indicator (P1.13a, D3): mean of the z-scored loan-deposit
                 spread and banks' NIM available each quarter, rescaled to spread pp
-    YF          PROVISIONAL foreign output gap: export-share-weighted HP(1600) gaps
-    LCPIF       PROVISIONAL foreign CPI: import-share-weighted, chain-linked, 100*ln
+    YF          foreign output gap: NODX-weighted HP(1600) gaps of the GPM7 blocs (P3.7-P3.9)
+    LCPIF       foreign CPI: import-weighted GPM7 bloc CPIs, chain-linked, 100*ln
     RR_US       US 3M T-bill minus UMich 1-year expected inflation, % p.a.
     RR_US_BAR   Holston-Laubach-Williams US r*, %
     CAPREQ_BAR  Tier 1 minimum + conservation buffer, % (config/capreq.yaml)
 
-YF / LCPIF are provisional until P3.7-P3.9 (decision 2026-10-27): countries are
-weighted directly, not via GPM7 blocs. Every column's sources and
-transformations are written to outputs/lineage.csv.
+YF / LCPIF come from the GPM7 blocs of config/blocs.yaml (data.trade_weights,
+data.foreign_blocs; WEO PPP shares, WEO gaps and TiVA from the data.public_sources
+cache). Their variants (gap methods, weight variants) are in the foreign panel.
+Every column's sources and transformations are written to outputs/lineage.csv.
 
 Outputs:
     data/processed/panel.parquet          the panel (git-ignored)
@@ -43,21 +44,21 @@ from statsmodels.tsa.filters.hp_filter import hpfilter
 from data.bloomberg import list_vintages
 from data.capreq import CAPREQ_PATH, capreq_series
 from data.collect_data import load_series
+from data.foreign_blocs import MIN_WEIGHT, build_blocs
 from data.panel import COLUMNS, PANEL_PATH
+from data.public_sources import load_blocs, tiva, weo
 from data.seasonal import adjust
 from data.tickers import load_registry, select
+from data.trade_weights import trade_weights
 from data.transform import build_rs, splice, to_quarterly
 
 ROOT = Path(__file__).resolve().parent.parent
 FOREIGN_PANEL_PATH = ROOT / "data" / "foreign" / "foreign_panel.parquet"
 LINEAGE_PATH = ROOT / "outputs" / "lineage.csv"
 
-WEIGHT_WINDOW = ("2003-01", "2025-12")   # every trade partner reports throughout (Indonesia from 2003)
 HP_LAMBDA = 1600
-MIN_WEIGHT = 0.5                         # YF / LCPIF need countries covering half the trade weight
 MIN_INDEX_VALUE = 0.05                   # 4-decimal index values below this carry > 0.1% rounding error
 JOIN_QUARTERS = 4                        # LS back-cast and CSI segments matched over 4 quarters at each join
-PARTNER_ALIAS = {"EZ": "EU", "JP": "JA", "CN": "CH"}   # foreign-section country key -> trade partner code
 
 
 def log100(s):
@@ -112,6 +113,31 @@ def bridge_break(level, yoy, at, periods=4):
     bridged = level.copy()
     bridged[bridged.index < at] *= factor
     return bridged, factor
+
+
+def backcast_yoy(level, yoy, periods):
+    """Extend a level series back in time with y/y growth (%): level[t] = level[t+p] / (1 + yoy[t+p]/100)."""
+    level, yoy = level.dropna(), yoy.dropna()
+    first = level.index[0]
+    out = level.to_dict()
+    t = first - 1
+    while (t + periods) in yoy.index and (t + periods) in out:
+        out[t] = out[t + periods] / (1 + yoy[t + periods] / 100)
+        t -= 1
+    return pd.Series(out).sort_index().rename(level.name)
+
+
+def _backcast(b, var, level, periods, how="mean"):
+    """Back-cast with the var's y/y `history` row if it starts earlier (P3.9): (level, note|None)."""
+    hist = b.rows(var=var, role="history")
+    if len(hist) != 1 or hist.iloc[0]["form"] != "yoy":
+        return level, None
+    row = hist.iloc[0]
+    yoy = b.load(row) if periods == 12 else b.quarterly(row, how)
+    if yoy.dropna().index[0] + periods > level.dropna().index[0]:
+        return level, None
+    extended = backcast_yoy(level, yoy, periods)
+    return extended, f"back-cast {extended.index[0]}-{level.dropna().index[0] - 1} with {row['ticker']} y/y"
 
 
 def chain_yoy(growth, periods=4):
@@ -292,7 +318,7 @@ def build_capreq(b, start, end):
     return capreq_series(start, end)
 
 
-# --------------------------------------------------------------------------- foreign inputs (provisional)
+# --------------------------------------------------------------------------- foreign inputs (P3.7-P3.9)
 
 def countries(b):
     """Every country with a primary GDP or CPI series: the foreign section plus the US."""
@@ -322,10 +348,13 @@ def country_gdp(b, cc):
         level, factor = bridge_break(level, b.quarterly(hist), row["break"])
         steps.append(f"level break at {row['break']} bridged with {hist['ticker']} y/y "
                      f"(earlier levels x{factor:.4f})")
+    else:
+        level, note = _backcast(b, f"Y_{cc}", level, 4)
+        steps += [note] if note else []
     if not row["sa"]:
         level = b.seasonal(level, row["ticker"])
         steps.append(f"seasonally adjusted ({b.sa_methods[row['ticker']]})")
-    b.note(f"LGDP_{cc}", row["ticker"], row["field"], ", ".join([*steps, "100*ln"]), provisional=True)
+    b.note(f"LGDP_{cc}", row["ticker"], row["field"], ", ".join([*steps, "100*ln"]))
     return log100(level)
 
 
@@ -341,73 +370,62 @@ def country_cpi(b, cc):
         # 4-decimal indices round to ~0 in hyperinflation (Brazil, Peru): drop imprecise values
         monthly = _contiguous_tail(monthly.where(monthly >= MIN_INDEX_VALUE))
         steps.append(f"values < {MIN_INDEX_VALUE} dropped (rounding), starts {monthly.index[0]}")
+    monthly, note = _backcast(b, f"LCPI_{cc}", monthly, 12)
+    steps += [note] if note else []
     if not row["sa"]:
         monthly = b.seasonal(monthly, row["ticker"])
         steps.append(f"seasonally adjusted ({b.sa_methods[row['ticker']]})")
-    b.note(f"LCPI_{cc}", row["ticker"], row["field"], ", ".join([*steps, "quarterly mean", "100*ln"]),
-           provisional=True)
+    b.note(f"LCPI_{cc}", row["ticker"], row["field"], ", ".join([*steps, "quarterly mean", "100*ln"]))
     return log100(to_quarterly(monthly, "mean"))
 
 
-def trade_shares(b, group):
-    """Average share of each partner in a trade group's primary series over WEIGHT_WINDOW."""
-    rows = b.rows(group=group, role="primary")
-    totals = {r["partner"]: b.load(r).loc[WEIGHT_WINDOW[0]:WEIGHT_WINDOW[1]].sum()
-              for _, r in rows.iterrows()}
-    shares = pd.Series(totals)
-    return shares / shares.sum()
+def build_foreign(b, spec=None, public=None):
+    """YF and LCPIF from the GPM7 blocs (P3.7-P3.9), the foreign panel and the weights metadata.
 
-
-def weighted(frame, weights, min_weight=MIN_WEIGHT):
-    """Weighted mean across columns, renormalised over non-missing entries each period."""
-    w = pd.DataFrame(np.broadcast_to(weights[frame.columns].to_numpy(), frame.shape),
-                     index=frame.index, columns=frame.columns).where(frame.notna())
-    covered = w.sum(axis=1)
-    out = (frame * w).sum(axis=1) / covered
-    return out[covered >= min_weight * weights[frame.columns].sum()]
-
-
-def build_foreign(b):
-    """Provisional YF and LCPIF, plus the per-country foreign panel."""
-    export_w = trade_shares(b, "total_exports_by_partner")
-    import_w = trade_shares(b, "imports_by_partner")
+    public: {"ppp": WEO PPP shares, "gaps": WEO output gaps, "tiva": TiVA FDVA} (year x country key);
+    default the latest cached copies (python -m data.public_sources), so the build stays offline.
+    """
+    spec = spec or load_blocs()
+    if public is None:
+        public = {"ppp": weo("ppp_share", "latest"), "gaps": weo("output_gap", "latest"),
+                  "tiva": tiva("latest")}
+    members = {m for bloc in spec["blocs"].values() for m in bloc["members"]}
     lgdp, gaps, lcpi = {}, {}, {}
     for cc in countries(b):
-        partner = PARTNER_ALIAS.get(cc, cc)
-        if partner not in export_w:
+        if cc not in members:
             continue
         lgdp[cc] = country_gdp(b, cc)
-        cycle, _ = hpfilter(lgdp[cc].dropna(), lamb=HP_LAMBDA)
-        gaps[cc] = cycle
+        gaps[cc] = hpfilter(lgdp[cc].dropna(), lamb=HP_LAMBDA)[0]
         lcpi[cc] = country_cpi(b, cc)
-    alias = {cc: PARTNER_ALIAS.get(cc, cc) for cc in lgdp}
-    omega = pd.Series({cc: export_w[p] for cc, p in alias.items()})
-    xi = pd.Series({cc: import_w[p] for cc, p in alias.items()})
-
-    yf = weighted(pd.DataFrame(gaps), omega).rename("YF")
-    dlcpi = pd.DataFrame(lcpi).diff()
-    lcpif_growth = weighted(dlcpi, xi)
-    if len(_runs(lcpif_growth)) > 1:              # cumsum would silently bridge the gap
-        raise ValueError("LCPIF coverage drops below MIN_WEIGHT mid-sample; can't chain-link across it")
-    lcpif =(log100(100) + lcpif_growth.cumsum()).rename("LCPIF")
-    b.note("YF", "LGDP_cc (foreign panel)", None,
-           f"HP(lambda={HP_LAMBDA}) gap per country; weighted by total-export shares "
-           f"{WEIGHT_WINDOW[0]}..{WEIGHT_WINDOW[1]}, renormalised over countries with data; quarters "
-           f"with < {MIN_WEIGHT:.0%} of the weight covered dropped (starts {yf.index[0]})", provisional=True)
-    b.note("LCPIF", "LCPI_cc (foreign panel)", None,
-           f"import-share-weighted q/q log change ({WEIGHT_WINDOW[0]}..{WEIGHT_WINDOW[1]} shares, "
-           f">= {MIN_WEIGHT:.0%} of the weight covered), chain-linked from 100*ln(100)", provisional=True)
-
-    foreign = pd.concat({**{f"LGDP_{k}": v for k, v in lgdp.items()},
+    country = pd.concat({**{f"LGDP_{k}": v for k, v in lgdp.items()},
                          **{f"GAP_{k}": v for k, v in gaps.items()},
                          **{f"LCPI_{k}": v for k, v in lcpi.items()}}, axis=1).sort_index()
-    return yf, lcpif, foreign, {"omega": omega.round(4).to_dict(), "xi": xi.round(4).to_dict()}
+    weights = trade_weights(b, spec, public["tiva"])
+    last_year = int(b.vintage[:4]) - 1
+    blocs = build_blocs(country, weights, public["ppp"], public["gaps"], last_year, spec)
+    years = f"{spec['weight_years'][0]}-{spec['weight_years'][1]}"
+    yf, lcpif = blocs["YF"].dropna(), blocs["LCPIF"].dropna()
+    b.note("YF", "GPM7 bloc gaps (foreign panel)", None,
+           f"bloc GDP = PPP-weighted (WEO, {years}) chain of members' 100*ln GDP; HP({HP_LAMBDA}) gap per "
+           f"bloc; weighted by fixed NODX shares {years} (imputed where missing, EU scaled to euro area), "
+           f"blocs renormalised, >= {MIN_WEIGHT:.0%} of the weight covered (starts {yf.index[0]})")
+    b.note("LCPIF", "GPM7 bloc CPIs (foreign panel)", None,
+           f"bloc CPI = import-share-weighted q/q log change of members; blocs import-weighted ({years}), "
+           f"chain-linked from 100*ln(100)")
+    foreign = pd.concat([country, blocs["frame"]], axis=1).sort_index()
+    meta = {"omega": weights["omega"]["nodx"]["fixed"].round(4).to_dict(),
+            "xi": weights["xi"]["imports"]["fixed"].round(4).to_dict(),
+            "omega_variants": {k: v["fixed"].round(4).to_dict() for k, v in weights["omega"].items()},
+            "ranges": weights["ranges"].round(4).to_dict(orient="records"),
+            "nodx": weights["notes"]["nodx"], "ppp": blocs["ppp_weights"],
+            "cpi_within_bloc": blocs["cpi_weights"], "weo_last_year": last_year}
+    return yf, lcpif, foreign, meta
 
 
 # --------------------------------------------------------------------------- assembly
 
-def build_panel(vintage=None, csi_window=None, registry=None):
-    """Return (panel, foreign panel, lineage DataFrame, metadata dict)."""
+def build_panel(vintage=None, csi_window=None, registry=None, blocs=None, public=None):
+    """Return (panel, foreign panel, lineage DataFrame, metadata dict). blocs/public: see build_foreign."""
     b = Builder(vintage, registry)
     spread, nim = csi_components(b)
     columns = {
@@ -425,7 +443,7 @@ def build_panel(vintage=None, csi_window=None, registry=None):
            f"NIM {nim.index[0]}-{nim.index[-1]}) rescaled to spread pp; one-component segments "
            f"level-matched to the blend over {JOIN_QUARTERS} quarters at each join; "
            f"z window = {csi_window or 'full sample per component'}")
-    yf, lcpif, foreign, weights = build_foreign(b)
+    yf, lcpif, foreign, weights = build_foreign(b, blocs, public)
     columns["YF"], columns["LCPIF"] = yf, lcpif
 
     start = min(s.dropna().index.min() for s in columns.values())
@@ -436,8 +454,14 @@ def build_panel(vintage=None, csi_window=None, registry=None):
 
     meta = {"vintage": b.vintage, "built_at": dt.datetime.now().isoformat(timespec="seconds"),
             "csi_window": csi_window, "seasonal_adjustment": b.sa_methods, "weights": weights,
-            "provisional": ["YF", "LCPIF"]}
+            "public_sources": _public_vintages() if public is None else "injected", "provisional": []}
     return panel, foreign, pd.DataFrame(b.lineage), meta
+
+
+def _public_vintages():
+    from data.public_sources import CACHE_DIR
+    return {src: max(p.name.split("=")[1] for p in (CACHE_DIR / src).glob("vintage=*"))
+            for src in ("weo", "tiva")}
 
 
 def main(argv=None):

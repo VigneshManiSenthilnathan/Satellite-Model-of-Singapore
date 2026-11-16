@@ -1,0 +1,243 @@
+# =============================================================================
+# Point targets stated in the MAS documents (IMPLEMENTATION_PLAN.md, P3.2-P3.4)
+# =============================================================================
+# tier: hard       2014 Technical Overview text (the published model); the P3.10 fit
+#                  must reproduce every one within its band (Phase 3 exit criterion)
+#       secondary  2011 overview (Macroeconomic Review X(2), Special Feature A):
+#                  Table 2 and text, earlier GPM6-era model version; lower weight
+#
+# experiment: {irf: SHOCK}  one-sigma IRF, endogenous policy (Charts 5.x)
+#             {scenario: chart_6_1, policy: exogenous|endogenous}  see `scenarios`
+# stat (h = 0 is the impact / first simulation quarter, "Q1" in the text):
+#   value  response at h            mean   mean over h = [first, last] ("year 1" = [0, 3])
+#   min / max  extreme over h 0-40   argmin / argmax  quarter of the extreme (exact)
+#   below  mean over h is < value (inequality)
+# Band (P3.4, session-4 decision): +/- half the last printed digit (0.1 -> 0.05,
+# 0.34 -> 0.005); timing targets exact; sigma = band / 2 in the P3.10 weights.
+# Chart targets (targets/charts.yaml) get +/- 2.5% of their panel's axis range.
+#
+# Quarter wording: "after two quarters" / "fourth quarter" / "fifth quarter" are
+# read as the 2nd / 4th / 5th simulation quarter (h = 1 / 3 / 4); Chart 6.1
+# confirms the 2014 ones (GDP minimum at h = 1, CPI minimum at h = 4).
+# =============================================================================
+
+scenarios:
+  chart_6_1:
+    description: >-
+      Foreign demand shock: composite foreign GDP (GDPF) 1% below baseline for four
+      quarters, recovering by 0.25% a quarter, back to baseline by the end of year 2
+      (2014 TO 6.2.1, p.20; 2011 overview p.73). Enters the model as the YF path
+      (foreign potential unchanged). The documents do not say whether the path is
+      anticipated (open, P3.10).
+    exog: {YF: [-1.0, -1.0, -1.0, -1.0, -0.75, -0.5, -0.25, 0.0]}
+    policies: [exogenous, endogenous]
+
+targets:
+  # --- 2014 Technical Overview (hard) -------------------------------------------
+  - id: irf_res_y_impact
+    tier: hard
+    source: "2014 TO 5.1.2, p.14"
+    quote: "The AD shock leads to an immediate increase of about 0.34% in domestic GDP"
+    experiment: {irf: RES_Y}
+    variable: Y          # potential is unaffected by RES_Y, so GDP = output gap on impact
+    stat: value
+    h: 0
+    value: 0.34
+    decimals: 2
+  - id: fd_exog_gdp_q1
+    tier: hard
+    source: "2014 TO 6.2.2, p.20"
+    quote: "domestic GDP falls by 1.4% from baseline in the first quarter"
+    experiment: {scenario: chart_6_1, policy: exogenous}
+    variable: LGDP
+    stat: value
+    h: 0
+    value: -1.4
+    decimals: 1
+  - id: fd_exog_gdp_peak
+    tier: hard
+    source: "2014 TO 6.2.2, p.20"
+    quote: "the foreign demand shock having a maximum impact of close to 2.0% after two quarters"
+    experiment: {scenario: chart_6_1, policy: exogenous}
+    variable: LGDP
+    stat: min
+    value: -2.0
+    decimals: 1
+  - id: fd_exog_gdp_peak_timing
+    tier: hard
+    source: "2014 TO 6.2.2, p.20"
+    quote: "maximum impact ... after two quarters"
+    experiment: {scenario: chart_6_1, policy: exogenous}
+    variable: LGDP
+    stat: argmin
+    value: 1
+  - id: fd_exog_gdp_year1
+    tier: hard
+    source: "2014 TO 6.2.2, p.20"
+    quote: "Overall, real GDP declines by 1.6% in the first year as compared to the baseline"
+    experiment: {scenario: chart_6_1, policy: exogenous}
+    variable: LGDP
+    stat: mean
+    h: [0, 3]
+    value: -1.6
+    decimals: 1
+  - id: fd_exog_cpi_trough
+    tier: hard
+    source: "2014 TO 6.2.2, p.20"
+    quote: "CPI ... reaching its trough at 1.4% below baseline in the fifth quarter"
+    experiment: {scenario: chart_6_1, policy: exogenous}
+    variable: LCPI
+    stat: min
+    value: -1.4
+    decimals: 1
+  - id: fd_exog_cpi_trough_timing
+    tier: hard
+    source: "2014 TO 6.2.2, p.20"
+    quote: "reaching its trough ... in the fifth quarter"
+    experiment: {scenario: chart_6_1, policy: exogenous}
+    variable: LCPI
+    stat: argmin
+    value: 4
+  - id: fd_exog_cpi_year1
+    tier: hard
+    source: "2014 TO 6.2.2, p.20"
+    quote: "CPI falls by 0.9% below baseline in the first year"
+    experiment: {scenario: chart_6_1, policy: exogenous}
+    variable: LCPI
+    stat: mean
+    h: [0, 3]
+    value: -0.9
+    decimals: 1
+  - id: fd_exog_cpi_year2_below
+    tier: hard
+    source: "2014 TO 6.2.2, p.20"
+    quote: "and remains below it into the second year"
+    experiment: {scenario: chart_6_1, policy: exogenous}
+    variable: LCPI
+    stat: below
+    h: [4, 7]
+    value: 0.0
+  - id: fd_endog_gdp_peak
+    tier: hard
+    source: "2014 TO 6.2.3, p.21"
+    quote: "capping the peak decline in GDP and CPI at 1.4% and 1.2% below the baseline"
+    experiment: {scenario: chart_6_1, policy: endogenous}
+    variable: LGDP
+    stat: min
+    value: -1.4
+    decimals: 1
+  - id: fd_endog_cpi_peak
+    tier: hard
+    source: "2014 TO 6.2.3, p.21"
+    quote: "capping the peak decline in GDP and CPI at 1.4% and 1.2% below the baseline"
+    experiment: {scenario: chart_6_1, policy: endogenous}
+    variable: LCPI
+    stat: min
+    value: -1.2
+    decimals: 1
+
+  # --- 2011 overview, earlier model version (secondary) ---------------------------
+  - id: o11_exog_gdp_q1
+    tier: secondary
+    source: "2011 overview, Simulation Results, p.73"
+    quote: "real domestic GDP falls by 1.2% from baseline in the first quarter"
+    experiment: {scenario: chart_6_1, policy: exogenous}
+    variable: LGDP
+    stat: value
+    h: 0
+    value: -1.2
+    decimals: 1
+  - id: o11_exog_gdp_peak_timing
+    tier: secondary
+    source: "2011 overview, p.73"
+    quote: "with the shock having a maximum impact on real GDP after two quarters"
+    experiment: {scenario: chart_6_1, policy: exogenous}
+    variable: LGDP
+    stat: argmin
+    value: 1
+  - id: o11_exog_unr_peak
+    tier: secondary
+    source: "2011 overview, p.73"
+    quote: "the unemployment rate rises and reaches a peak that is 0.3% point higher than baseline in the fourth quarter"
+    experiment: {scenario: chart_6_1, policy: exogenous}
+    variable: UNR
+    stat: max
+    value: 0.3
+    decimals: 1
+  - id: o11_exog_unr_peak_timing
+    tier: secondary
+    source: "2011 overview, p.73"
+    quote: "reaches a peak ... in the fourth quarter"
+    experiment: {scenario: chart_6_1, policy: exogenous}
+    variable: UNR
+    stat: argmax
+    value: 3
+  - id: o11_exog_cpi_trough
+    tier: secondary
+    source: "2011 overview, p.73"
+    quote: "The CPI ... reaching its trough at 1.2% below baseline in the fifth quarter"
+    experiment: {scenario: chart_6_1, policy: exogenous}
+    variable: LCPI
+    stat: min
+    value: -1.2
+    decimals: 1
+  - id: o11_exog_cpi_trough_timing
+    tier: secondary
+    source: "2011 overview, p.73"
+    quote: "reaching its trough ... in the fifth quarter"
+    experiment: {scenario: chart_6_1, policy: exogenous}
+    variable: LCPI
+    stat: argmin
+    value: 4
+  - id: o11_endog_gdp_peak
+    tier: secondary
+    source: "2011 overview, p.73"
+    quote: "capping the peak decline in GDP and CPI at 1.2% and 0.9% below the baseline respectively"
+    experiment: {scenario: chart_6_1, policy: endogenous}
+    variable: LGDP
+    stat: min
+    value: -1.2
+    decimals: 1
+  - id: o11_endog_cpi_peak
+    tier: secondary
+    source: "2011 overview, p.73"
+    quote: "capping the peak decline in GDP and CPI at 1.2% and 0.9% below the baseline respectively"
+    experiment: {scenario: chart_6_1, policy: endogenous}
+    variable: LCPI
+    stat: min
+    value: -0.9
+    decimals: 1
+  - id: o11_endog_unr_peak
+    tier: secondary
+    source: "2011 overview, p.73"
+    quote: "The peak deviation in the unemployment rate is also lower at 0.2% point above the baseline"
+    experiment: {scenario: chart_6_1, policy: endogenous}
+    variable: UNR
+    stat: max
+    value: 0.2
+    decimals: 1
+  # Table 2 (p.75), "% deviations from baseline" (unemployment in % points); year 1 = h 0-3, year 2 = h 4-7
+  - {id: o11_t2_exog_gdp_y1, tier: secondary, source: "2011 overview, Table 2, p.75", quote: "SMS GDP Year 1 -1.31",
+     experiment: {scenario: chart_6_1, policy: exogenous}, variable: LGDP, stat: mean, h: [0, 3], value: -1.31, decimals: 2}
+  - {id: o11_t2_exog_gdp_y2, tier: secondary, source: "2011 overview, Table 2, p.75", quote: "SMS GDP Year 2 0.59",
+     experiment: {scenario: chart_6_1, policy: exogenous}, variable: LGDP, stat: mean, h: [4, 7], value: 0.59, decimals: 2}
+  - {id: o11_t2_exog_cpi_y1, tier: secondary, source: "2011 overview, Table 2, p.75", quote: "SMS CPI Year 1 -0.71",
+     experiment: {scenario: chart_6_1, policy: exogenous}, variable: LCPI, stat: mean, h: [0, 3], value: -0.71, decimals: 2}
+  - {id: o11_t2_exog_cpi_y2, tier: secondary, source: "2011 overview, Table 2, p.75", quote: "SMS CPI Year 2 -0.89",
+     experiment: {scenario: chart_6_1, policy: exogenous}, variable: LCPI, stat: mean, h: [4, 7], value: -0.89, decimals: 2}
+  - {id: o11_t2_exog_unr_y1, tier: secondary, source: "2011 overview, Table 2, p.75", quote: "SMS Unemployment Rate Year 1 0.23",
+     experiment: {scenario: chart_6_1, policy: exogenous}, variable: UNR, stat: mean, h: [0, 3], value: 0.23, decimals: 2}
+  - {id: o11_t2_exog_unr_y2, tier: secondary, source: "2011 overview, Table 2, p.75", quote: "SMS Unemployment Rate Year 2 0.08",
+     experiment: {scenario: chart_6_1, policy: exogenous}, variable: UNR, stat: mean, h: [4, 7], value: 0.08, decimals: 2}
+  - {id: o11_t2_endog_gdp_y1, tier: secondary, source: "2011 overview, Table 2, p.75", quote: "SMS (with monetary policy response) GDP Year 1 -0.86",
+     experiment: {scenario: chart_6_1, policy: endogenous}, variable: LGDP, stat: mean, h: [0, 3], value: -0.86, decimals: 2}
+  - {id: o11_t2_endog_gdp_y2, tier: secondary, source: "2011 overview, Table 2, p.75", quote: "SMS (with monetary policy response) GDP Year 2 0.32",
+     experiment: {scenario: chart_6_1, policy: endogenous}, variable: LGDP, stat: mean, h: [4, 7], value: 0.32, decimals: 2}
+  - {id: o11_t2_endog_cpi_y1, tier: secondary, source: "2011 overview, Table 2, p.75", quote: "SMS (with monetary policy response) CPI Year 1 -0.55",
+     experiment: {scenario: chart_6_1, policy: endogenous}, variable: LCPI, stat: mean, h: [0, 3], value: -0.55, decimals: 2}
+  - {id: o11_t2_endog_cpi_y2, tier: secondary, source: "2011 overview, Table 2, p.75", quote: "SMS (with monetary policy response) CPI Year 2 -0.74",
+     experiment: {scenario: chart_6_1, policy: endogenous}, variable: LCPI, stat: mean, h: [4, 7], value: -0.74, decimals: 2}
+  - {id: o11_t2_endog_unr_y1, tier: secondary, source: "2011 overview, Table 2, p.75", quote: "SMS (with monetary policy response) Unemployment Rate Year 1 0.16",
+     experiment: {scenario: chart_6_1, policy: endogenous}, variable: UNR, stat: mean, h: [0, 3], value: 0.16, decimals: 2}
+  - {id: o11_t2_endog_unr_y2, tier: secondary, source: "2011 overview, Table 2, p.75", quote: "SMS (with monetary policy response) Unemployment Rate Year 2 0.05",
+     experiment: {scenario: chart_6_1, policy: endogenous}, variable: UNR, stat: mean, h: [4, 7], value: 0.05, decimals: 2}

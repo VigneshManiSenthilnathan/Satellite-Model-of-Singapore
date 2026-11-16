@@ -17,6 +17,7 @@ so S$NEER deviations from baseline are zero for every other shock.
 Usage:
     from model.equations import SMSParams, build_system
     p = SMSParams.load()                     # placeholder params + calibration.yaml
+    p = SMSParams.load(steady_states=estimation.steady_states.steady_states(panel).values)   # P3.0
     sys = build_system(p, policy="endogenous")
 """
 
@@ -134,9 +135,9 @@ class SMSParams:
     def validate(self):
         """Hard constraints; sign expectations are reported by sign_violations()."""
         if self.dot_lz_ss != 0.0:
-            # Q11: with dot_lz_ss != 0, eq 18 gives RR_ss = rr_bar_ss - dot_lz_ss, so eq 10 needs
-            # LZ_GAP_ss = beta3*dot_lz_ss/beta4 != 0 — the steady state would not have zero gaps.
-            raise ValueError("dot_lz_ss must be 0 until Q11 is resolved (non-zero steady-state LZ_GAP)")
+            # Q11 (resolved 2026-10-28: keep 0, the data do not reject it): with dot_lz_ss != 0, eq 18 gives
+            # RR_ss = rr_bar_ss - dot_lz_ss, so eq 10 needs LZ_GAP_ss = beta3*dot_lz_ss/beta4 != 0.
+            raise ValueError("dot_lz_ss must be 0 (Q11 decision; otherwise steady-state LZ_GAP != 0)")
         missing = set(ALL_SHOCKS) - set(self.sigma)
         if missing:
             raise ValueError(f"sigma missing for {sorted(missing)}")
@@ -164,29 +165,56 @@ class SMSParams:
         return dataclasses.replace(self, **changes)
 
     @classmethod
-    def load(cls, placeholder_path=PLACEHOLDER_PATH, calibration_path=CALIBRATION_PATH):
-        """Steady states from calibration.yaml; parameters, sigmas and null steady states from the
-        placeholder file (P2.11)."""
-        with open(calibration_path, encoding="utf-8") as f:
-            cal = yaml.safe_load(f)
+    def load(cls, placeholder_path=PLACEHOLDER_PATH, calibration_path=CALIBRATION_PATH, steady_states=None):
+        """Parameters and sigmas from the placeholder file (P2.11); steady states resolved by
+        resolve_steady_states() (P3.0: data-based values ahead of calibration.yaml)."""
         with open(placeholder_path, encoding="utf-8") as f:
             ph = yaml.safe_load(f)
-
-        def values(section):
-            return {k: v["value"] for k, v in (ph.get(section) or {}).items()}
-
-        kw = values("params")
-        for section in ("steady_state", "capital"):
-            fallback = values(section)
-            for k, v in (cal.get(section) or {}).items():
-                kw[k] = v if v is not None else fallback.get(k)
-            for k, v in fallback.items():
-                kw.setdefault(k, v)
-        kw["sigma"] = values("sigma")
+        kw = {k: v["value"] for k, v in (ph.get("params") or {}).items()}
+        used = resolve_steady_states(steady_states, placeholder_path, calibration_path)
+        kw.update({k: u["value"] for k, u in used.items()})
+        kw["sigma"] = {k: v["value"] for k, v in (ph.get("sigma") or {}).items()}
         missing = [f.name for f in dataclasses.fields(cls) if kw.get(f.name) is None]
         if missing:
             raise ValueError(f"no value for {missing} in {calibration_path.name} or {placeholder_path.name}")
         return cls(**kw)
+
+
+def resolve_steady_states(steady_states=None, placeholder_path=PLACEHOLDER_PATH,
+                          calibration_path=CALIBRATION_PATH):
+    """{name: {value, source}} for every steady state and theta3/theta4 (plan task P3.0).
+
+    Precedence: a calibration.yaml entry marked `override: true`; then `steady_states`
+    (data-based, from estimation.steady_states); then a non-null calibration.yaml entry;
+    then the placeholder file. calibration.yaml entries are a number or {value, override}.
+    """
+    with open(calibration_path, encoding="utf-8") as f:
+        cal = yaml.safe_load(f)
+    with open(placeholder_path, encoding="utf-8") as f:
+        ph = yaml.safe_load(f)
+    data = dict(steady_states or {})
+    known = set()
+    used = {}
+    for section in ("steady_state", "capital"):
+        entries = cal.get(section) or {}
+        fallback = {k: v["value"] for k, v in (ph.get(section) or {}).items()}
+        known |= set(entries) | set(fallback)
+        for k in dict.fromkeys([*entries, *fallback]):
+            entry = entries.get(k)
+            value, override = (entry.get("value"), entry.get("override", False)) if isinstance(entry, dict) \
+                else (entry, False)
+            if override:
+                used[k] = {"value": value, "source": f"{calibration_path.name} (override)"}
+            elif data.get(k) is not None:
+                used[k] = {"value": float(data[k]), "source": "data (estimation.steady_states)"}
+            elif value is not None:
+                used[k] = {"value": value, "source": calibration_path.name}
+            else:
+                used[k] = {"value": fallback.get(k), "source": placeholder_path.name}
+    unknown = set(data) - known
+    if unknown:
+        raise ValueError(f"steady_states given for unknown names {sorted(unknown)}")
+    return used
 
 
 def equations(p, policy="endogenous"):

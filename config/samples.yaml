@@ -1,0 +1,17 @@
+# =============================================================================
+# SMS replication — estimation samples (IMPLEMENTATION_PLAN.md, P3.6)
+# =============================================================================
+# replication  the sample the 2014 Technical Overview could have used: from the
+#              first quarter with every observable and foreign input (YF starts
+#              1995Q1; UNR 1992Q1) to the last full year before the Oct-2014
+#              document (session-4 decision)
+# current      same start, to the latest quarter in the loaded panel (end: null)
+# covid        quarters whose shock variances are scaled (D5, Lenza-Primiceri);
+#              estimated in P4, inside the current-use sample only
+# =============================================================================
+
+samples:
+  replication: {start: 1995Q1, end: 2013Q4}
+  current: {start: 1995Q1, end: null}
+
+covid: {start: 2020Q1, end: 2021Q4}

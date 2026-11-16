@@ -63,3 +63,16 @@ def test_run_sms_end_to_end(tmp_path):
     assert "tickers.yaml" in meta["config_hashes"]
     saved = pd.read_parquet(run_dir / "panel.parquet")
     pd.testing.assert_frame_equal(saved, make_panel(seed=0), check_freq=False)
+    ss = json.loads((run_dir / "steady_states.json").read_text())            # P3.0
+    assert meta["steady_states"]["vintage"] == ss["vintage"] == "synthetic (seed 0)"
+    assert meta["steady_states"]["as_of"] == "2025Q4" and meta["steady_states"]["start"] == "1995Q1"
+    assert meta["steady_states"]["used"]["growth_ss"] == ss["estimates"]["growth_ss"]["value"]
+
+
+def test_run_sms_without_panel_falls_back(monkeypatch, tmp_path):
+    monkeypatch.setenv("SMS_SYNTHETIC", "0")
+    monkeypatch.setattr(panel_mod, "PANEL_PATH", tmp_path / "missing.parquet")
+    assert run_sms.main(["irf", "--output-dir", str(tmp_path)]) == 0
+    (run_dir,) = tmp_path.iterdir()
+    assert json.loads((run_dir / "meta.json").read_text())["steady_states"] is None
+    assert (run_dir / "irf.parquet").exists()
