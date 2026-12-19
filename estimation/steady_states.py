@@ -39,6 +39,14 @@ from scipy import stats
 
 LEVEL = 0.90
 MIN_THETA3_QUARTERS = 8
+# Q14 decision (2026-12-19): the AR(1)-plug-in HAC intervals undercover in simulation for
+# these (~60-70% for a nominal 90%), so their half-widths are scaled up.
+WIDEN = {"RR_US_BAR_SS": 1.5, "theta3": 1.5}
+
+
+def _widen(name, v, lo, hi):
+    k = WIDEN.get(name, 1.0)
+    return v - k * (v - lo), v + k * (hi - v)
 MAX_RHO = 0.99           # caps the AR(1) coefficient in the bandwidth rule (finite for near-unit roots)
 
 # Quantities that feed SMSParams, then those only reported.
@@ -169,7 +177,7 @@ def steady_states(panel, as_of=None, start=None, window=None, level=LEVEL, vinta
     estimates, notes = {}, {}
     for name, s in _series(data).items():
         v, lo, hi, n, bw = hac_mean(s.loc[first:as_of], level)
-        estimates[name] = Estimate(v, lo, hi, n, bw, DESCRIPTIONS[name])
+        estimates[name] = Estimate(v, *_widen(name, v, lo, hi), n, bw, DESCRIPTIONS[name])
 
     capreq, csi = data["CAPREQ_BAR"].loc[first:as_of], data["CSI"].loc[first:as_of]
     theta4 = capreq.dropna().iloc[-1]
@@ -181,7 +189,7 @@ def steady_states(panel, as_of=None, start=None, window=None, level=LEVEL, vinta
                            f"mean CSI over the whole window used")
         at_theta4 = csi
     v, lo, hi, n, bw = hac_mean(at_theta4, level)
-    estimates["theta3"] = Estimate(v, lo, hi, n, bw, DESCRIPTIONS["theta3"])
+    estimates["theta3"] = Estimate(v, *_widen("theta3", v, lo, hi), n, bw, DESCRIPTIONS["theta3"])
     return SteadyStates({k: estimates[k] for k in QUANTITIES}, as_of, first, window, level, vintage, notes)
 
 

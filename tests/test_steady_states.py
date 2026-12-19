@@ -176,3 +176,17 @@ def test_load_precedence(panel, p, tmp_path):
     assert used["growth_ss"] == {"value": 3.3, "source": "calibration.yaml (override)"}
     assert used["unr_ss"]["value"] == 2.9 and used["theta3"]["value"] == 1.1
     assert used["RR_US_BAR_SS"]["source"] == "placeholder_params.yaml"
+
+
+
+def test_q14_widens_rr_us_bar_and_theta3(panel):
+    """Q14: RR_US_BAR and theta3 half-widths are 1.5 x the HAC ones; the others are unchanged."""
+    from estimation.steady_states import WIDEN
+    assert WIDEN == {"RR_US_BAR_SS": 1.5, "theta3": 1.5}
+    est = steady_states(panel).estimates
+    first = common_start(panel)
+    for name, col, k in (("RR_US_BAR_SS", "RR_US_BAR", 1.5), ("unr_ss", "UNR", 1.0)):
+        v, lo, hi, *_ = hac_mean(panel[col].loc[first:])
+        e = est[name]
+        assert e.value == pytest.approx(v)
+        assert (e.value - e.lo, e.hi - e.value) == pytest.approx((k * (v - lo), k * (hi - v)), rel=1e-9)
