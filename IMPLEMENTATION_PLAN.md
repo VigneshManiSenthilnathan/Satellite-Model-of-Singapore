@@ -5,11 +5,65 @@ sessions. The model specification (equations, variables, source-document
 inconsistencies) is in [README.md](README.md); this file covers **what to build,
 in what order, and how to know it's done**.
 
-**Last updated:** 2026-10-28 (session 4: Phase 3, P3.0–P3.9)  ·  **Current phase:** 3 (backing out the unknowns) in progress — P3.0–P3.9 done (data-based steady states, chart/text targets with bands, samples, GPM7 blocs, weights, bloc gaps; provisional YF/LCPIF replaced); **next: P3.10** (minimum-distance IRF matching), design decided. Phases 0–2 complete (the Phase 1 NODX item closed by P3.8). See [Status and handoff](#status-and-handoff-2026-10-28)  ·  **User decisions:** D1–D7 plus the session decisions in the [Decision log](#decision-log); no open question blocks P3.10
+**Last updated:** 2026-12-19 (session 7: Q15 decided; P3.10 rerun, P3.11 MCMC, P3.12 identification)  ·  **Current phase:** 3 (backing out the unknowns) in progress — P3.0–P3.10, P3.12, P3.14 done; **P3.10 accepted** under the Q15 decision (2011 targets at the 2014 band, ρ_yf matched): best J 528, 8 of 11 hard targets, 3 near-misses documented; P3.11 run but short of the convergence targets (R-hat 1.027, ESS 272); **next: P3.11 longer rerun, then P3.15 (prior families/tightness and Q14 need a user decision), P3.16**. See [Status and handoff](#status-and-handoff-2026-12-19)  ·  **User decisions:** D1–D7 plus the session decisions in the [Decision log](#decision-log)
 
 ---
 
-## Status and handoff (2026-10-28)
+## Status and handoff (2026-12-19)
+
+### Session 7 (2026-12-19): Q15 decided; P3.10 rerun, P3.11, P3.12
+
+User decision: adopt the 2014 band for the 2011 magnitude targets with ρ_yf matched (Q15), rerun P3.10, then P3.11 and P3.12 on the best fit.
+- **Code:** `estimation/irf_matching.py` `decided_specs()` is the default run: `secondary='band2014'` in all four Q12 × Q13 readings, `rho_yf` matched in the two unanticipated readings (it only shapes expectations of a surprise YF path; fixed at 0.8 in the anticipated ones). `summary.json` now stores each reading's Spec, and `spec_from_summary()` rebuilds it; `quasi_bayes.py` and `identification.py` use it (they used to rebuild the Spec from the label, which would have dropped the band and ρ_yf) and take the box and names from the Spec. `prior_predictive.py` uses the 2014 band. Session-5 results moved to `estimation/results/p3_10_session5/`. 221 tests pass (1 skipped: live), ruff clean.
+- **P3.10** (`estimation/results/p3_10/`, 16 starts × 4 readings, 15 workers): reproduces the session-6 result.
+
+  | Reading | best J | starts within 1% | hard targets met |
+  |---|---|---|---|
+  | **unanticipated / quarterly, ρ_yf free** | **528** | 5 of 16 | **8 / 11** |
+  | anticipated / quarterly | 3,957 | 5 | 3 / 11 |
+  | unanticipated / annualised, ρ_yf free | 10,410 | 7 | 4 / 11 |
+  | anticipated / annualised | 13,118 | 6 | 4 / 11 |
+
+  Best fit: τ 0.057, β1–β5 0.34 / 0.41 / 0.21 / 0.40 / 0.66, λ1–λ5 0.69 / 0.30 / 0.21 / 0.094 / 0.034, γ1–γ4 0.22 / 4.74 / 8.83 / 3.22, κ 0.057, ψ1 0.999 (upper bound), α1 0.74, α2 −0.081, ρ_yf 0.922; σ's RES_Y 0.31, RES_PIE 1.39, RES_DOT_LS 1.33, RES_RS_DIFF 0.42, RES_G 0.093, RES_LGDP_BAR 0.83. **Documented misses:** exogenous GDP year-1 −1.51 vs −1.6, CPI year-1 −0.97 vs −0.9, CPI trough at h = 3 vs 4 (a near-tie in the source chart).
+- **P3.11** (`estimation/results/p3_11/`, 4 chains × 10,000 after 5,000 burn-in, 502 s): acceptance 0.22–0.31; **max R-hat 1.027, min bulk ESS 272** — short of R-hat < 1.01 / ESS > 400, so the ranges are provisional; J over the draws 545–568 (5–95%). 5–95% ranges are tight (the bands make J steep): e.g. γ2 4.49–5.06, γ3 8.38–9.30, γ4 3.04–3.38, β5 0.64–0.68, λ1 0.685–0.693, ρ_yf 0.915–0.929; ψ1 is the only wide one, 0.88–0.996.
+- **P3.12** (`estimation/results/p3_12/`): rank **26/26**, condition 74; 25 identified, **γ3 weak** (collinearity 0.991 with γ1/γ2/γ4); ψ1 has the lowest sensitivity (0.03 relative).
+- **Next session:** rerun P3.11 longer (e.g. `--draws 30000 --burn 10000`) to reach R-hat < 1.01 / ESS > 400; P3.15 (ask prior families/tightness, Q14; decide how the tight quasi-posterior ranges and the weak γ3 feed the priors); P3.16.
+
+### Session 6 (2026-11-16): Q15 diagnostic round
+
+User: run the diagnostic round; Q16 resolved (25 parameters). `estimation/irf_matching.py` gained diagnostic `Spec` options (defaults unchanged = the decided setup): `secondary` = `timing` (2011 targets as sign/timing checks only: their magnitude targets dropped from J, timing kept) or `band2014` (2011 magnitudes get the 2014 one-decimal band ±0.05, still variance × 4), and `extra=("rho_yf",)` (frees the YF closure persistence, box (0.001, 0.999)). `python -m estimation.irf_matching --q15`: 12 specs × 16 starts, 15 workers, ~15 min → `estimation/results/p3_10_q15/`. Reported only; nothing adopted.
+
+| 2011 targets | ρ_yf | best reading | best J | hard targets met |
+|---|---|---|---|---|
+| decided (session 5) | fixed 0.8 | unanticipated / quarterly | 5,513 | 2 / 11 |
+| timing only | fixed | unanticipated / quarterly | 764 | 4 / 11 |
+| 2014 band | fixed | unanticipated / annualised | 10,826 | 7 / 11 |
+| 2014 band | fixed | unanticipated / quarterly | 1,069 | 5 / 11 |
+| timing only | **free → 0.922** | unanticipated / quarterly | **290** | 7 / 11 |
+| 2014 band | **free → 0.922** | unanticipated / quarterly | **528** | **8 / 11** |
+
+Best (2014 band, ρ_yf free; 5 of 16 starts within 1%): RES_Y impact 0.338, exogenous GDP Q1 −1.43, peak −1.98 at h = 1, CPI trough −1.41, endogenous GDP −1.40, CPI −1.21 — all within band. **Still missed:** exogenous GDP year-1 −1.51 vs −1.6 (0.04 beyond the band), CPI year-1 −0.97 vs −0.9 (0.02 beyond), CPI trough at h = 3 vs 4. The timing miss is a near-tie in the source: MAS Chart 6.1 CPI is −1.419 at h = 3 and −1.435 at h = 4 (0.016 apart); the model gives −1.406 / −1.354. Year-1 GDP misses because the model's GDP recovers a little faster at h = 2–3 (−1.62, −0.99 vs MAS −1.70, −1.11). ψ1 stays at its upper bound (0.999) and γ2–γ4 stay large (4.7, 8.8, 3.2) in every quarterly-reading fit. Anticipated readings remain clearly worse (J ≥ 3,591).
+
+### Session 5 (2026-11-16): Phase 3, P3.10 — stopped at the hard-target exit criterion
+
+On branch `phase-2/model-core` from `75db282`, uncommitted. No Bloomberg or public-data fetches; the real panel read only for P3.14 (`SMS_SYNTHETIC=0`). PDFs not consulted. One web-research subagent read the GPM/QPM papers for P3.13 (public IMF working papers; no project data sent).
+- **Speed-up (exact):** `solve(..., financial=False)` drops the financial block (eqs 11–15b, CSI_BAR's 39-lag chain, E_CSI lags) and its 3 shocks; every other response unchanged to 5e-14, BK unchanged; 7.5 ms per solve instead of ~100 ms. One P3.10 objective evaluation ≈ 25–30 ms.
+- **P3.10** `estimation/irf_matching.py` (`python -m estimation.irf_matching`): 25 matched parameters (the decided list has 25 entries, not the 24 stated — Q16), wide sign-respecting box, J = r'r over 30 chart series × h 0–20 + 32 text targets (2011 σ × 2), timing / 'below' as smooth one-sided penalties (user decision this session), least squares in logit coordinates with restarts, 16 starts × 4 readings (Q12 × Q13), 9 workers, ~10 min. **Result (`estimation/results/p3_10/`):**
+
+  | Reading | best J | starts within 1% | hard misses |
+  |---|---|---|---|
+  | unanticipated / DOT_LS/4 (quarterly) | **5,513** | 3 of 16 | 9 of 11 |
+  | anticipated / quarterly | 12,937 | 4 | 9 |
+  | unanticipated / annualised | 15,165 | 5 | 9 |
+  | anticipated / annualised | 21,175 | 4 | 8 |
+
+  Hard targets at the best fit (model vs target, band ±0.05 except impact ±0.005): RES_Y impact 0.328 vs 0.34; exogenous GDP Q1 −1.30 vs −1.4, peak −1.72 vs −2.0, year-1 −1.36 vs −1.6, CPI trough −1.16 vs −1.4 **at h = 3 not 4**, CPI year-1 −0.79 vs −0.9; endogenous GDP peak −1.25 vs −1.4, CPI peak −1.02 vs −1.2. Met: GDP peak timing (h = 1), CPI below baseline in year 2. **At bounds:** ψ1 = 0.999 (upper) in 3 of 4 readings (0.60 in unanticipated/annualised). Large policy-rule coefficients: γ2 1.8–4.3, γ3 5.4–9.7, γ4 2.5–4.6; κ ≈ 0.06. Persistent across all fits: the CPI trough comes at h = 3, one quarter early.
+- **Why (diagnosis):** (i) the 2011 Table 2 values have two decimals, so even with variance × 4 their σ (0.005) is 5× tighter than the 2014 one-decimal hard targets (0.025); the fit pulls Chart 6.1 towards the earlier model's smaller magnitudes (e.g. year-1 GDP −1.36 between −1.31 (2011) and −1.6 (2014)). (ii) A **diagnostic-only** refit on 2014 targets alone (`--hard-only`, `estimation/results/p3_10_hard_only/`; no weights changed) gets J = 763 (unanticipated/quarterly) and still misses 7 of 11: exogenous GDP Q1 −1.56 vs −1.4 (too deep on impact), year-1 −1.67 vs −1.6, peak −2.11 vs −2.0, CPI trough −1.33 at h = 3, endogenous GDP peak −1.59 vs −1.4, RES_Y impact 0.332 — so part of the miss is structural (impact too strong relative to the peak, policy cushions GDP too little, CPI turns one quarter early). (iii) Iskrev at the best fit: **rank 25/25, condition 97, every parameter identified** (diagnostic, `estimation/results/p3_12_diagnostic/`) — not an identification problem.
+- **Q12/Q13 evidence:** the DOT_LS/4 (quarterly) reading of Charts 5.3(c)/5.4(c) fits better under every combination (5,513 vs 15,165; 12,937 vs 21,175; 2014-only 763 vs 10,476); the unanticipated Chart 6.1 path fits better under both readings. Not adopted while P3.10 fails.
+- **P3.14 done** (`estimation/single_equation.py`, `python -m estimation.single_equation`; 2SLS with Newey–West, recovery tested on 1,000 simulated quarters). Replication sample (current sample): Okun α1 0.43 ± 0.06 (0.50), α2 −0.078 ± 0.010 (−0.065); Phillips λ1 0.97 ± 0.18, λ2 0.05 ± 0.27, λ3 −0.65 ± 1.09 (uninformative); policy rule γ1 0.00 ± 0.16, γ2 0.30 ± 1.12 (0.95 ± 0.47), γ3 0.73 ± 0.54, γ4 0.64 ± 0.36 (0.45 ± 0.23); UIP κ 0.02 ± 0.02, ψ1 0.96 ± 0.18.
+- **P3.13 table** `config/literature_priors.yaml`: every value read from MC08/US08 (WP/08/279, 278), GPM6 (WP/13/87, EA6 column), BKL (WP/06/80, 81) and Parrado (WP/04/10 — MAS Staff Paper 31 itself not read), with table/page and form differences. No literature counterpart: α3, κ (all sources use pure UIP, κ = 1), γ3, β6, ω, θ1, λ4–λ6.
+- **Built and tested, not yet run on an accepted estimate:** `estimation/quasi_bayes.py` (P3.11 RW-MH on exp(−J/2), Gauss–Newton proposal, burn-in scale adaptation, arviz R-hat/ESS), `estimation/identification.py` (P3.12), `estimation/priors.py` (P3.15 families by mean/sd), `estimation/prior_predictive.py` (P3.16).
+- **Next session:** user decision on Q15 → rerun P3.10 (`python -m estimation.irf_matching`, ~10 min), then P3.11 MCMC (background), P3.12, P3.15 (ask prior families/tightness and Q14), P3.16.
 
 ### Done
 
@@ -21,8 +75,8 @@ in what order, and how to know it's done**.
 | Non-Bloomberg sources | P1.7 ✅, P1.8 ✅ | `capreq.yaml` (MAS releases, Tier 1 + buffer); SingStat client — all 51 cross-checked series agree with Bloomberg |
 | Processing | P1.10–P1.13 ✅, P1.13a ◐, P1.14 ✅, P1.15 ✅ | Panel built: `data/processed/panel.parquet` 1980Q1–2026Q3, 11 columns, no interior gaps; foreign panel 60 series; `outputs/lineage.csv` 66 rows; `outputs/data_qa.html` — 94 anomalies (\|z\| > 4), **0 unexplained** |
 | Phase 2 — model core | P2.1–P2.11 ✅ | 37 equations + foreign block (103 variables with auxiliaries); Klein solver; exact-diffuse Kalman filter + DK smoother (matches statsmodels to 1e-9); IRFs, policy switch, anticipated/unanticipated simulation; `python run_sms.py --synthetic irf` works |
-| Phase 3 (part) | P3.0–P3.9 ✅ | Steady states from the loaded vintage (every run); 33 chart series + 32 text targets with bands; replication sample 1995Q1–2013Q4; GPM7 blocs, NODX/exports/TiVA/import weights, bloc gaps (3 methods); panel rebuilt (YF/LCPIF no longer provisional); QA 142 anomalies, 0 unexplained |
-| Tests | — | 187 offline tests pass (1 skipped: live) + 1 live Bloomberg test; ruff clean |
+| Phase 3 (part) | P3.0–P3.10 ✅ (P3.10 accepted under Q15, 8/11 hard targets), P3.11 ◐, P3.12 ✅, P3.13 ◐, P3.14 ✅ | Steady states from the loaded vintage (every run); 33 chart series + 32 text targets with bands; replication sample 1995Q1–2013Q4; GPM7 blocs, NODX/exports/TiVA/import weights, bloc gaps (3 methods); panel rebuilt (YF/LCPIF no longer provisional); QA 142 anomalies, 0 unexplained. Session 5: IRF matching, literature table, single-equation checks; MCMC / identification / priors / prior-predictive code ready |
+| Tests | — | 221 offline tests pass (1 skipped: live) + 1 live Bloomberg test; ruff clean |
 
 ### Session 4 (2026-10-28): Phase 3, P3.0–P3.9
 
@@ -88,11 +142,15 @@ Fixed in session 2 (all with tests):
 
 ### Git state
 
+Session 5 (2026-11-16): uncommitted on `phase-2/model-core` (HEAD `75db282`): modified `model/solver.py`, `estimation/single_equation.py`, this plan, the README; new `estimation/{irf_matching,quasi_bayes,identification,priors,prior_predictive}.py`, `config/literature_priors.yaml`, `tests/test_{irf_matching,quasi_bayes,identification,single_equation,priors}.py`. Run outputs in `estimation/results/` (git-ignored).
+
 Phase 0–1 committed on `setup/phase-0` (HEAD `813b803`, not merged into `main`). Branch **`phase-2/model-core`**: Phase 2 committed (`2762e7b`), the P3.0 plan addition committed (`7d2d357`). Session-4 work (P3.0–P3.9) committed on 2026-11-16 as the commit after `7d2d357` (`model: Phase 3 P3.0-P3.9 ...`): modified `config/{calibration,blocs}.yaml`, `data/{panel,process_data,qa_report}.py`, `model/equations.py`, `run_sms.py`, `tests/{test_synthetic,test_process_data}.py`, this plan and the README; new `config/samples.yaml`, `analysis/{digitise,targets}.py`, `estimation/{steady_states,samples,breaks,single_equation}.py`, `data/{public_sources,trade_weights,foreign_blocs}.py`, `targets/` (33 CSVs, `charts.yaml`, `text_targets.yaml`), `tests/test_{steady_states,digitise,targets,samples,blocs}.py`.
 
 ### Open questions needing a user decision
 
-- None blocking P3.10. P3.15 will need prior families/tightness for parameters the plan doesn't fix (to be asked then).
+- **Q15 (blocks P3.10–P3.16):** session-6 round done (8 of 11 at best; see Session 6). Earlier:  the minimum-distance fit misses 9 of 11 hard targets under the decided weights (7 of 11 even on 2014 targets alone). See Session 5 and the Open questions table.
+- Q16 resolved: 25 matched parameters (user confirmed 2026-11-16).
+- Still to ask at P3.15: prior families/tightness where the plan doesn't fix them, and Q14.
 
 ---
 
@@ -276,22 +334,22 @@ P7 Testing, validation & documentation runs alongside every phase
 
 ### 3D. Parameter and shock-size ranges by IRF matching
 
-- [ ] **P3.10** Minimum-distance IRF matching (Christiano–Eichenbaum–Evans style). Find θ minimising `(m(θ) − m̂)' W (m(θ) − m̂)`, where `m̂` stacks the digitised IRF and simulation targets and `W` is the inverse of the target variances from P3.4.
+- [x] **P3.10** Done 2026-12-19 (session 7), accepted under the Q15 decision (2011 magnitudes at the 2014 band, ρ_yf matched when unanticipated): best J 528 (unanticipated / quarterly), 8 of 11 hard targets; misses documented (GDP year-1 −1.51 vs −1.6, CPI year-1 −0.97 vs −0.9, CPI trough at h = 3 vs 4); ψ1 at its upper bound. Session 5 (2026-11-16): `estimation/irf_matching.py` built, tested (`tests/test_irf_matching.py`) and run (16 starts × 4 readings); best J = 5,513 (unanticipated, DOT_LS/4), but **9 of 11 hard text targets missed** (exit criterion) → stopped; see Session 5 and Q15. Q12/Q13 evidence favours DOT_LS/4 and unanticipated. Original task: Minimum-distance IRF matching (Christiano–Eichenbaum–Evans style). Find θ minimising `(m(θ) − m̂)' W (m(θ) − m̂)`, where `m̂` stacks the digitised IRF and simulation targets and `W` is the inverse of the target variances from P3.4.
   - Shock σ's are identified by impact magnitudes. For example, `σ_RES_Y` = 0.34 / (impact multiplier of RES_Y on Y).
   - Persistence and slope parameters are identified by the IRF shapes (peak timing, half-lives, sign changes).
   - Steady states are fixed at P3.5 values (IRFs don't identify them).
-- [ ] **P3.11** Acceptable-range region. Run a quasi-Bayesian (Laplace-type, Chernozhukov–Hong) MCMC over the matching objective with wide sign-respecting bounds, or ABC/SMC with a tolerance set by the P3.4 bands. The accepted draws define a **region of parameter vectors consistent with MAS's published model**; report the 5–95% range per parameter.
-- [ ] **P3.12** Identification checks:
+- [~] **P3.11** Session 7 (2026-12-19): run on the accepted P3.10 fit (4 × 10,000 after 5,000 burn-in): max R-hat 1.027, min ESS 272 — below the R-hat < 1.01 / ESS > 400 targets; rerun longer. Ranges provisional in `estimation/results/p3_11/ranges.csv`. Session 5: `estimation/quasi_bayes.py` built and tested (sampler recovers a known Gaussian; R-hat/ESS via arviz); not run, waiting on an accepted P3.10 estimate. Original task: Acceptable-range region. Run a quasi-Bayesian (Laplace-type, Chernozhukov–Hong) MCMC over the matching objective with wide sign-respecting bounds, or ABC/SMC with a tolerance set by the P3.4 bands. The accepted draws define a **region of parameter vectors consistent with MAS's published model**; report the 5–95% range per parameter.
+- [x] **P3.12** Done 2026-12-19 (session 7) on the accepted P3.10 fit: rank 26/26, condition 74, all identified except γ3 (weak: collinearity 0.991 with the other policy-rule coefficients); ψ1 least sensitive. γ3 → lean on the P3.14 estimate / a tighter prior in P3.15. Session 5: `estimation/identification.py` built and tested; diagnostic run at the (rejected) best P3.10 fit: rank 25/25, condition 97, all identified. Re-run on the accepted estimate. Original task: Identification checks:
   - Iskrev (2010) rank test on the Jacobian of the IRF targets with respect to θ at the minimum-distance estimate: list parameters that the published IRFs can't identify.
   - For those, fall back to literature priors (P3.13) and single-equation estimates (P3.14).
-- [ ] **P3.13** Literature prior table (`config/priors.yaml`, source column required): GPM family (Carabenciov et al. 2008, 2013), Berg–Karam–Laxton (2006), Parrado (2004) for the S$NEER rule, and other small open-economy semi-structural models (e.g. other central banks' QPMs).
-- [~] **P3.14** Started 2026-10-28: `estimation/single_equation.py` has the P3.9 β5 check (IS curve on the HP gap with each YF variant; replication-sample β5 0.96–1.47). Okun, Phillips curve, policy rule and UIP checks remain. Original task: Single-equation data checks on HP-filtered gaps (OLS / GMM with lagged instruments for forward terms): Okun's law (α1, α2), Phillips curve (λ1–λ3), policy rule (γ1–γ4), UIP (κ). Used for plausibility bounds, not as final estimates.
-- [ ] **P3.15** Combine into the final prior. For each parameter:
+- [~] **P3.13** Session 5: literature table `config/literature_priors.yaml` (every value with paper, table/page, type and form differences; α3, κ, γ3, β6, ω, θ1, λ4–λ6 have no literature counterpart); conversion into priors is P3.15. Original task: Literature prior table (`config/priors.yaml`, source column required): GPM family (Carabenciov et al. 2008, 2013), Berg–Karam–Laxton (2006), Parrado (2004) for the S$NEER rule, and other small open-economy semi-structural models (e.g. other central banks' QPMs).
+- [x] **P3.14** Done 2026-11-16 (session 5): Okun (OLS), Phillips curve, policy rule (delta-method γ2–γ4) and UIP (κ, ψ1 with eq 19 substituted), 2SLS with lags 1–2 as instruments and Newey–West (4) errors on HP(1600) gaps; recovery on simulated true gaps tested; results in Session 5. Started 2026-10-28: `estimation/single_equation.py` has the P3.9 β5 check (IS curve on the HP gap with each YF variant; replication-sample β5 0.96–1.47). Okun, Phillips curve, policy rule and UIP checks remain. Original task: Single-equation data checks on HP-filtered gaps (OLS / GMM with lagged instruments for forward terms): Okun's law (α1, α2), Phillips curve (λ1–λ3), policy rule (γ1–γ4), UIP (κ). Used for plausibility bounds, not as final estimates.
+- [ ] **P3.15** Session 5: `estimation/priors.py` (beta / gamma / neg_gamma / invgamma / normal by mean and sd; source required) ready; `config/priors.yaml` still empty pending Q15 and the prior-family questions. Combine into the final prior. For each parameter:
   - Centre = IRF-matching estimate (P3.10), or the literature value if not identified
   - Spread = wide enough to cover the P3.11 range and the plausible single-equation estimates
   - Distribution: Beta for (0,1) parameters; Gamma for positive slopes; Inverse-Gamma for σ's
   - Also calibrate trend-shock σ's relative to gap-shock σ's (signal-to-noise) so filtered trends are smooth; compare `LGDP_BAR` with an HP(1600) trend as a sanity check
-- [ ] **P3.16** Prior predictive check: draw from the prior, compute IRFs, and confirm that ≥ ~70% of draws match the qualitative signs in the README benchmark table and that the published IRFs lie inside the prior predictive band.
+- [ ] **P3.16** Session 5: `estimation/prior_predictive.py` ready and tested; not run. Prior predictive check: draw from the prior, compute IRFs, and confirm that ≥ ~70% of draws match the qualitative signs in the README benchmark table and that the published IRFs lie inside the prior predictive band.
 
 **Exit criteria:** `config/priors.yaml` complete with sources; table of 5–95% ranges for every parameter, σ, steady state and trade weight; the minimum-distance fit reproduces all hard text targets within tolerance.
 
@@ -527,9 +585,11 @@ Every run records the data vintage, config file hashes, git commit and random se
 | Q9 | X-13 hangs on some NSA CPI series (Hong Kong > 23 min, Indonesia > 60 s): per-call time limit with STL fallback (recorded per series), or restricted X-13 settings for those series | P1.13 | Resolved 2026-10-27 → 300 s limit + STL fallback (hang not reproduced: all series finish, slowest 74 s) |
 | Q10 | CSI definition: the D3 blend does not tighten in 1998 or 2001 (posted-rate spread is sticky and moves with rate cuts; NIM is negatively correlated with it). Keep D3, or redefine (e.g. a market-based lending spread)? | P4 | Decided 2026-10-28 → keep D3 through Phases 2–3; before P4 compare with a market-based lending spread (evidence in `outputs/data_qa.html`) |
 | Q11 | Steady state with trend REER appreciation: with `dot_lz_ss ≠ 0`, eq 18 gives `RR_ss = rr_bar_ss − dot_lz_ss`, so eq 10 needs `LZ_GAP_ss = β3·dot_lz_ss/β4 ≠ 0` (gaps not zero; README check `RR = rr_bar_ss` fails). Keep `dot_lz_ss = 0`, accept a non-zero steady-state gap, or add `DOT_LZ_BAR` to eq 18's risk premium? | P3.5 | Resolved 2026-10-28 → keep `dot_lz_ss = 0` (data intervals cover 0); `SMSParams` still rejects non-zero values |
-| Q12 | Chart 5.3(c)/5.4(c) units: DOT_LS (% p.a.) or the non-annualised q/q change? | P3.10 | Open — P3.10 fits both readings and reports which matches (user decision) |
-| Q13 | Chart 6.1 GDPF path anticipated or not? | P3.10 | Open — P3.10 fits both and keeps the better (user decision) |
+| Q12 | Chart 5.3(c)/5.4(c) units: DOT_LS (% p.a.) or the non-annualised q/q change? | P3.10 | Evidence 2026-11-16: DOT_LS/4 fits better in every combination (J 5,513 vs 15,165; 2014-only 763 vs 10,476); to adopt once P3.10 passes; 2026-12-19: the accepted P3.10 fit (and P3.11–P3.12) uses unanticipated / DOT_LS/4, the best reading again (J 528 vs ≥ 3,957) |
+| Q13 | Chart 6.1 GDPF path anticipated or not? | P3.10 | Evidence 2026-11-16: unanticipated fits better under both readings (5,513 vs 12,937; 15,165 vs 21,175); to adopt once P3.10 passes; 2026-12-19: the accepted P3.10 fit (and P3.11–P3.12) uses unanticipated / DOT_LS/4, the best reading again (J 528 vs ≥ 3,957) |
 | Q14 | HAC intervals undercover for RR_US_BAR and θ3 (~60–70% for nominal 90% in simulation): widen their P3.5 ranges when setting priors? | P3.15 | Open — raise with the P3.15 prior questions |
+| Q15 | P3.10 misses 9 of 11 hard 2014 text targets under the decided weights (best J 5,513; 7 of 11 on 2014 targets alone, J 763). Causes: 2011 two-decimal targets outweigh the 2014 one-decimal ones even at variance × 4; structurally the model's exogenous GDP response is too deep on impact relative to its peak, policy cushions GDP too little, and CPI troughs at h = 3 not 4. Options: change the 2011 weighting (e.g. drop Table 2 from J, or one common band), widen bands, free more parameters (ρ_yf, fixed σ's), or revisit the YF-path mapping. Session-6 round: with 2011 at the 2014 band and ρ_yf free, 8 of 11 met (J 528); remaining misses GDP year-1 (−1.51 vs −1.6), CPI year-1 (−0.97 vs −0.9), CPI trough timing (h = 3 vs 4; source near-tie of 0.016) | P3.10 | Decided 2026-12-19 → 2011 magnitudes at the 2014 one-decimal band (variance × 4 kept), ρ_yf matched in the unanticipated readings; 8 of 11 hard targets, 3 near-misses documented |
+| Q16 | The matched-parameter list (τ, β1–β5, λ1–λ5, γ1–γ4, κ, ψ1, α1, α2 + 6 σ) has 25 entries; the decision says 24 | P3.10 | Resolved 2026-11-16 → 25 (user confirmed) |
 
 ---
 
@@ -632,3 +692,19 @@ Add one row per decision, newest at the bottom.
 | 2026-10-28 | P3.10 | Chart 6.1 GDPF path: fit both anticipated and unanticipated, keep the better fit and record the comparison | User choice. The documents don't say |
 | 2026-10-28 | P3.11 | Acceptable-range region by a quasi-Bayesian (Laplace-type, Chernozhukov–Hong) MCMC on exp(−½J) with wide sign-respecting bounds; RW-MH, 4 chains, proposal from the minimum-distance Hessian | User choice over ABC-SMC (fewer model solves) |
 | 2026-10-28 | Git | P3.0 plan addition committed separately (7d2d357, no co-author line); session-4 work uncommitted until the user asks | User instruction |
+| 2026-11-16 | P3.10 | Missed timing targets (argmin/argmax) cost ((x[h*] − extreme)/σ_ref)²; the 'below' inequality costs (max(0, mean − bound)/σ_ref)²; σ_ref = σ of the magnitude target on the same experiment and variable (same tier preferred, else the other tier's band, then the tier's σ scale) | User choice (smooth gap). Zero when met, continuous for the optimiser and MCMC |
+| 2026-11-16 | P3.10 | All 25 listed parameters matched (19 structural + 6 σ), although the decision text says 24 (Q16) | The list is explicit; the count looks like an arithmetic slip |
+| 2026-11-16 | P3.10 | Wide sign-respecting box: (0,1) parameters [0.001, 0.999], κ [0.001, 1], positive slopes [1e-4, 10], α2 [−10, −1e-4], σ [1e-4, 10]; no unique stable solution → residual 1e3 per target | 'Wide sign-respecting bounds' (P3.11 decision) made concrete; README sign table |
+| 2026-11-16 | P3.10 | Optimiser: scipy least_squares (trf) in logit coordinates of the box, restarted while J falls > 0.01%; 16 starts per reading (placeholders + uniform draws in [θ/3, 3θ], (0.05, 0.95) for unit-interval parameters); 4 readings (Q12 × Q13) | Bounded trf stalled at the box edge; logit keeps the box without binding; least squares uses the residual structure |
+| 2026-11-16 | P2.4 / P3.10 | `solve(..., financial=False)` drops the financial block and its three shocks for experiments that don't use them | Exact (tested to 1e-10; the dropped block's roots are stable/unit) and ~13× faster |
+| 2026-11-16 | P3.10 | Diagnostic 2014-only fit (`--hard-only`) run alongside the decided fit; reported only, weights not changed | Separates the weighting conflict from structural misfit for the Q15 decision |
+| 2026-11-16 | P3.10 | Stopped at the P3.10 boundary: 9 of 11 hard targets missed; MCMC (P3.11), final identification (P3.12) and priors (P3.15–16) not run | User instruction (exit criterion; don't loosen targets) |
+| 2026-11-16 | P3.11 | Quasi-posterior sampler: flat prior on the box; proposal = scale² · (Jac'Jac)⁻¹ at the MD estimate (eigenvalues floored at 1e-8 of the largest, sd capped at ¼ box width); scale 2.38/√d adapted in burn-in only towards 25% acceptance; 4 chains × 10,000 after 5,000 burn-in by default; starts N(θ̂, 4·cov) | Follows the P3.11 decision and the P4.3 run lengths; adaptation only in burn-in keeps the chain valid |
+| 2026-11-16 | P3.12 | Iskrev test on the Jacobian of the weighted magnitude targets (timing/inequality excluded), elasticity-scaled; rank tol 1e-6 relative; 'not identified' if null loading > 0.5, collinearity > 0.999 or relative sensitivity < 1e-4; 'weak' if collinearity > 0.99 or sensitivity < 1e-2 | Standard Iskrev (2010) measures; conventional thresholds |
+| 2026-11-16 | P3.13 | Literature values in `config/literature_priors.yaml` (value, type, paper, table/page, form differences), separate from the final priors in `config/priors.yaml` | Keeps evidence apart from choices awaiting user approval (P3.15) |
+| 2026-11-16 | P3.13 | Values gathered by a research subagent reading MC08, US08, GPM6, BKL (O, H) and Parrado WP/04/10 directly (tables rendered to check symbols); MAS Staff Paper 31 not read | Every number has a table/page; gaps reported as 'not found' rather than filled |
+| 2026-11-16 | P3.14 | Single-equation checks: HP(1600) gaps/trends over each sample; 2SLS with lags 1–2 of the regressors' building blocks as instruments for leads and contemporaneous endogenous terms (Okun by OLS); Newey–West 4 lags; policy rule via its reduced form with delta-method γ2–γ4 (PIETAR 2.0); UIP with eq 19 substituted (κ, ψ1), RR_BAR = HP trend of RS − PIE(+1) | Plausibility checks per the plan; recovery verified on simulated true gaps |
+| 2026-11-16 | P3.15 | Prior families parametrised by mean and sd (moment matching); `neg_gamma` for α2 < 0; a source is required for every entry | Prepares P3.15; families still to be confirmed by the user |
+| 2026-11-16 | Q16 | 25 matched parameters | User confirmed |
+| 2026-11-16 | Q15 | Diagnostic round: 2011 targets as timing-only or with the 2014 one-decimal band (±0.05, variance × 4 kept), each with and without ρ_yf freed (unanticipated readings only, since ρ_yf only shapes expectations of a surprise path); 16 starts each; results reported, not adopted | User request (run the round I recommended); separates the weighting conflict from the YF-expectations channel |
+| 2026-12-19 | Q15 | Adopt the 2011 magnitudes at the 2014 band with ρ_yf matched (unanticipated readings); accept P3.10 at 8 of 11 hard targets with the 3 near-misses documented; P3.11 and P3.12 on the best fit (unanticipated / quarterly) | User decision |

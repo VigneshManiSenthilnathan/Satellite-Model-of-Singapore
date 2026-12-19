@@ -1,0 +1,188 @@
+# =============================================================================
+# SMS replication — literature parameter table (IMPLEMENTATION_PLAN.md, P3.13)
+# =============================================================================
+# Published values for each SMS parameter from GPM-family and small open-economy
+# QPMs, mapped to the README notation. Every number was read from the cited
+# table/page (session 5, 2026-11-16); "form" notes where the source equation
+# differs from ours. Input to the P3.15 priors (config/priors.yaml), not a prior.
+#
+# Sources:
+#   MC08   Carabenciov, Ermolaev, Freedman, Juillard, Kamenik, Korshunov, Laxton &
+#          Laxton (2008), A Small Quarterly Multi-Country Projection Model, IMF WP/08/279
+#          (Tables 1-4, pp.35-38; values for eu / ja / us; posterior modes)
+#   US08   Carabenciov et al. (2008), A Small Quarterly Projection Model of the US
+#          Economy, IMF WP/08/278 (Table 1, p.32; posterior modes)
+#   GPM6   Carabenciov et al. (2013), GPM6 — The Global Projection Model with 6
+#          Regions, IMF WP/13/87 (Table 1 p.47 calibrated/partly estimated, Table 2
+#          p.48 and Table 5 p.51 posterior modes); EA6 = emerging Asia (incl. Singapore)
+#   BKL-O  Berg, Karam & Laxton (2006), A Practical Model-Based Approach to Monetary
+#          Policy Analysis — Overview, IMF WP/06/80 (suggested ranges)
+#   BKL-H  Berg, Karam & Laxton (2006), ... — A How-To Guide, IMF WP/06/81 (Canada
+#          calibration, Table 1 p.51)
+#   PAR04  Parrado (2004), Singapore's Unique Monetary Policy: How Does It Work?,
+#          IMF WP/04/10 (Table 3 p.12; GMM, monthly data, y/y TWI change; n = 9 months
+#          inflation horizon). MAS Staff Paper 31 (same title) not read.
+#   LEI10  BCBS (2010), An assessment of the long-term economic impact of stronger
+#          capital and liquidity requirements (as in config/placeholder_params.yaml)
+#   P3.14  this project's single-equation estimates, replication sample 1995Q1-2013Q4
+#          (estimation/single_equation.py; HP(1600) gaps, 2SLS/HAC) — data, not literature
+# =============================================================================
+
+params:
+  tau:
+    values: {MC08: [0.0289, 0.0375, 0.0274], US08: 0.0768, GPM6_EA6: 0.030}
+    lit_prior: {MC08: "beta(0.05, 0.03)", US08: "(0.10, 0.05)"}
+    type: posterior mode (MC08, US08); calibrated (GPM6)
+    location: "MC08 Table 3 p.37, eq.(2) p.8; US08 Table 1 p.32; GPM6 Table 1 p.47"
+    form: same
+  mu:
+    values: {LEI10: "mu/4 * theta2 ~ 0.09 (output loss per 1 pp capital)"}
+    type: derived (placeholder basis); no QPM counterpart
+    location: "LEI10 median estimates"
+    form: "SMS-specific (eq 1 credit drag)"
+  alpha3:
+    values: not found
+    note: "MC08/US08/GPM6 NAIRU is a random walk with drift (no pull to unr_ss)"
+  alpha4:
+    values: {MC08: [0.1010, 0.2214, 0.3649], GPM6_1_minus: {US: 0.635, EU: 0.899, JA: 0.779}}
+    lit_prior: {MC08: "beta(0.5, 0.2)"}
+    type: posterior mode (MC08); calibrated (GPM6 reports 1 - alpha)
+    location: "MC08 Table 1 p.35, eq.(4) p.8; GPM6 Table 1 p.47"
+    form: "MC08's alpha3 is our alpha4 (gU = (1-a)gU(-1) + e)"
+  rho:
+    values: {MC08: [0.4673, 0.4968, 0.2901], US08: 0.9239, GPM6_EA6: 0.200}
+    lit_prior: {MC08: "(0.5, 0.1)", US08: "(0.9, 0.05)"}
+    type: posterior mode (MC08, US08); calibrated (GPM6)
+    location: "MC08 Table 3 p.37, eq.(7); US08 Table 1; GPM6 Table 1, eq.(24) p.25"
+    form: same
+  psi2:
+    values: {GPM6_EA6_LA6_RC6: 0.050}
+    type: calibrated
+    location: "GPM6 Table 1 p.47, eq.(37) p.28 (chi)"
+    form: same
+  beta1:
+    values: {MC08: [0.9544, 0.9649, 0.6549], GPM6_EA6: 0.471, BKL_range: [0.50, 0.90], BKL_Canada: 0.85}
+    lit_prior: {MC08: "gamma(0.75, 0.1)"}
+    type: posterior mode; partly estimated; suggested range; calibrated
+    location: "MC08 Table 1 eq.(13); GPM6 Table 1; BKL-O p.12; BKL-H p.25, Table 1 p.51"
+    form: same
+  beta2:
+    values: {MC08: [0.1478, 0.0726, 0.0694], GPM6_EA6: 0.215, BKL_range: [0.05, 0.15], BKL_Canada: 0.10}
+    lit_prior: {MC08: "(0.10, 0.05)"}
+    type: posterior mode; partly estimated; range; calibrated
+    location: "MC08 Table 1; GPM6 Table 1; BKL-O p.12; BKL-H Table 1"
+    form: same
+  beta3:
+    values: {MC08: [0.2009, 0.1478, 0.1866], GPM6_EA6: 0.200, BKL_beta3_plus_beta4: [0.10, 0.25], BKL_Canada: 0.10}
+    lit_prior: {MC08: "(0.20, 0.05)"}
+    type: posterior mode; calibrated; range
+    location: "MC08 Table 1; GPM6 Table 1, eq.(33) p.27; BKL-O p.12; BKL-H pp.24-25, Table 1"
+    form: "GPM6 uses a medium-term real-rate gap"
+  beta4:
+    values: {MC08: [0.0516, 0.0302, 0.0423], GPM6: {EA6: 0.171, LA6: 0.148, RC6: 0.070}, BKL_Canada: 0.05}
+    lit_prior: {MC08: "eu (0.104, 0.04), ja (0.09, 0.04), us (0.06, 0.02)"}
+    type: posterior mode; calibrated
+    location: "MC08 Table 1; GPM6 Table 1, eq.(33); BKL-H Table 1"
+    form: "sources code z up = depreciation (enters with +); GPM6 uses the 4-quarter mean lagged gap"
+  beta5:
+    values: {MC08: [0.0514, 0.0398, 0.0241], GPM6_all: 0.8911, BKL_Canada: 0.25,
+             P3_9: "1.37 (s.e. 0.27); 0.96-1.47 across YF variants"}
+    lit_prior: {MC08: "(0.052/0.045/0.030, 0.01)", GPM6: "gamma(1.0, 0.1)"}
+    type: posterior mode; calibrated; data (P3.9)
+    location: "MC08 Table 1; GPM6 Table 2 p.48; BKL-H Table 1 p.51; estimation/single_equation.py"
+    form: "GPM6 multiplies a spillover-weighted foreign gap (not comparable one to one); sources lag YF"
+  beta6:
+    values: not found
+    note: "closest analogue: GPM6 bank-lending-tightening channel, theta = 0.9964 for EA6 (Table 2 p.48), a distributed lag of G3 lending shocks"
+  omega:
+    values: not found
+    note: "SMS-specific (eq 12); sign free (session-3 decision)"
+  theta1:
+    values: not found
+    note: "SMS-specific (eq 15)"
+  theta2:
+    values: {LEI10: "~0.13 (13 bp lending spread per 1 pp capital ratio)"}
+    type: median estimate
+    location: "LEI10"
+    form: "SMS-specific (eq 15)"
+  lambda1:
+    values: {MC08: [0.7867, 0.8967, 0.8480], GPM6_EA6: 0.720, BKL_Canada: 0.20}
+    lit_prior: {MC08: "(0.5, 0.1)"}
+    type: posterior mode; partly estimated; calibrated
+    location: "MC08 Table 2 p.36, eq.(14) p.11; GPM6 Table 1; BKL-H p.25, Table 1; BKL-O p.13 ('significantly below 0.50' for most countries)"
+    form: "sources put the lead/lag on 4-quarter inflation: pi = l1 pi4(+4) + (1-l1) pi4(-1)"
+  lambda2:
+    values: {MC08: [0.2223, 0.1836, 0.1801], GPM6_EA6: 0.197, BKL_Canada: 0.30}
+    lit_prior: {MC08: "(0.25/0.25/0.20, 0.05)"}
+    type: posterior mode; partly estimated; calibrated
+    location: "MC08 Table 2; GPM6 Table 1; BKL-H Table 1 p.51"
+    form: "sources use the lagged gap y(-1)"
+  lambda3:
+    values: {MC08: [0.1061, 0.0756, 0.0707], GPM6: {EA6: 0.0812, LA6: 0.1613, RC6: 0.0981, EU: 0.2462}, BKL_Canada: 0.10}
+    lit_prior: {MC08: "(0.208/0.18/0.12, 0.05)", GPM6: "EA6 (0.10, 0.05)"}
+    type: posterior mode; calibrated
+    location: "MC08 Table 2; GPM6 Table 2 p.48, eq.(20) p.23; BKL-H Table 1, p.26"
+    form: "MC08/BKL: change in the real-exchange-rate level; GPM6: (z - z(-4))/4 of the gap"
+  lambda4:
+    values: not found
+    note: "SMS-specific (potential-growth shock in the Phillips curve)"
+  lambda5:
+    values: not found
+    note: "SMS-specific (potential-level shock in the Phillips curve)"
+  lambda6:
+    values: not found
+    note: "SMS-specific (capital-requirement shock in the Phillips curve)"
+  gamma1:
+    values: {MC08: [0.6859, 0.7497, 0.7107], GPM6_EA6: 0.667, BKL_Canada: 0.50, BKL_range: [0.50, 1.0],
+             PAR04: "0.847 monthly (0.838/0.831/0.871 for n = 0/6/12); ~0.61 quarterly (0.847^3, own conversion)"}
+    lit_prior: {MC08: "(0.5, 0.05)"}
+    type: posterior mode; partly estimated; calibrated; range; GMM (Singapore)
+    location: "MC08 Table 2, eq.(15) p.12; GPM6 Table 1; BKL-H p.27; BKL-O p.15; PAR04 Table 3 p.12"
+    form: "GPM/BKL: interest-rate rule; PAR04: monthly S$ TWI y/y change rule"
+  gamma2:
+    values: {MC08: [1.3061, 1.0579, 0.9104], GPM6_EA6: 1.114, BKL_Canada: 2.0, PAR04: "1.891 (0.975/1.44/1.824)"}
+    lit_prior: {MC08: "(1.5, 0.2; us 0.3)"}
+    type: posterior mode; partly estimated; calibrated; GMM (Singapore)
+    location: "MC08 Table 2; GPM6 Table 1; BKL-H p.28; PAR04 Table 3"
+    form: "MC08 on pi4(+3) - target (same as eq 17)"
+  gamma3:
+    values: not found
+    note: "PAR04's rule has no exchange-rate level-gap term; SMS-specific"
+  gamma4:
+    values: {MC08: [0.2012, 0.1693, 0.2052], GPM6_EA6: 0.169, BKL_Canada: 0.50, PAR04: 0.423}
+    lit_prior: {MC08: "(0.2, 0.05)"}
+    type: posterior mode; partly estimated; calibrated; GMM (Singapore)
+    location: "MC08 Table 2; GPM6 Table 1; BKL-H Table 1; PAR04 Table 3 (HP industrial-production gap)"
+    form: same
+  kappa:
+    values: not found
+    note: "every source uses pure UIP (coefficient 1 on the differential, BKL-O p.14), i.e. kappa = 1; P3.14 data: 0.019 (s.e. 0.024)"
+  psi1:
+    values: {MC08: [0.8342, 0.8562], GPM6_EA6: 0.800, BKL_Canada: 0.50}
+    lit_prior: {MC08: "(0.5, 0.2)"}
+    type: posterior mode (eu, ja); calibrated
+    location: "MC08 Table 3, eq.(10) p.9; GPM6 Table 1, eq.(35) p.28; BKL-H Table 1; BKL-O p.14 fn.30 ('slightly below 0.5')"
+    form: "MC08 on the real exchange rate; GPM6 EM version adds a trend term"
+  alpha1:
+    values: {MC08: [0.7170, 0.7589, 0.8235], US08: 0.7453}
+    lit_prior: {MC08: "(0.75, 0.1)", US08: "(0.8, 0.1)"}
+    type: posterior mode
+    location: "MC08 Table 1, eq.(17) p.13; US08 Table 1"
+    form: same
+  alpha2:
+    values: {MC08: [-0.1401, -0.0599, -0.1823], US08: -0.1711}
+    lit_prior: {MC08: "(0.3, 0.1; ja 0.1, 0.05) on the positive coefficient", US08: "(0.3, 0.2)"}
+    type: posterior mode (sign flipped to our convention)
+    location: "MC08 Table 1; US08 Table 1"
+    form: "sources report a positive coefficient (gap effectively coded U_bar - U); ours = minus theirs"
+
+# Shock standard deviations (posterior modes; prior means in brackets in the sources)
+sigma:
+  RES_Y:        {values: {GPM6_EA6: 0.4271, MC08: [0.2591, 0.3923, 0.3525]}, lit_prior: {GPM6: "0.7, sd 0.2"}, location: "GPM6 Table 5 p.51; MC08 Table 4 p.38"}
+  RES_PIE:      {values: {GPM6_EA6: 1.0600, MC08: [1.0736, 1.3525, 1.2532]}, lit_prior: {GPM6: "0.5"}, location: "GPM6 Table 5; MC08 Table 4"}
+  RES_LGDP_BAR: {values: {GPM6_EA6: 0.0897, MC08: [0.1821, 0.6033, 0.0291]}, lit_prior: {GPM6: "0.2"}, location: "GPM6 Table 5; MC08 Table 4"}
+  RES_G:        {values: {GPM6_EA6: 0.3479, MC08: [0.1142, 0.0714, 0.2931]}, lit_prior: {GPM6: "0.1"}, location: "GPM6 Table 5; MC08 Table 4"}
+  RES_DOT_LS:   {values: {GPM6_EA6_policy_rate: 0.4465, MC08_policy_rate: [0.2514, 0.2336, 0.2408]}, location: "GPM6 Table 5; MC08 Table 4", form: "interest-rate policy shock, % p.a.; not the S$NEER slope"}
+  RES_RS_DIFF:  {values: {GPM6_EA6_premium: 0.3975, MC08_premium: [0.4616, 0.2303]}, lit_prior: {GPM6: "1.0"}, location: "GPM6 Table 5; MC08 Table 4"}
+  RES_DOT_LZ_BAR: {values: {GPM6_EA6: 0.0994}, lit_prior: {GPM6: "0.1, sd 0.001"}, location: "GPM6 Table 5"}
+  RES_UNR_GAP:  {values: {MC08_okun_residual: [0.0433, 0.0724, 0.0967]}, location: "MC08 Table 4"}

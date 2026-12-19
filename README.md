@@ -23,9 +23,18 @@ Source documents (in `resources/`):
 > extracted exactly from the PDF's vector paths, with the text and 2011
 > targets and their bands (`targets/`); the replication sample (1995Q1–2013Q4);
 > and the GPM7 blocs, trade weights and bloc output gaps that now build `YF`
-> and `LCPIF`. Behavioural parameters are still **placeholders**
-> (`config/placeholder_params.yaml`); IRF matching and the priors (P3.10–P3.16)
-> are next. Progress is tracked in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+> and `LCPIF`. Session 5 ran the minimum-distance IRF matching (P3.10,
+> `estimation/irf_matching.py`). After the Q15 decision (session 7: 2011
+> targets at the 2014 band, foreign-gap persistence ρ_yf matched) the best fit
+> meets 8 of the 11 hard 2014 text targets, with 3 near-misses documented. The
+> quasi-Bayesian MCMC around it (P3.11) has run but needs a longer rerun to
+> converge; the identification check (P3.12) finds every parameter identified
+> (γ3 weakly). The single-equation checks (P3.14) and the literature table
+> (`config/literature_priors.yaml`) are done; priors (P3.15) and the prior
+> predictive check (P3.16) are next.
+> Behavioural parameters are still **placeholders**
+> (`config/placeholder_params.yaml`). Progress is tracked in
+> [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
 ---
 
@@ -260,7 +269,7 @@ Folders and files marked ✓ exist; the rest are planned.
 
 ```
 Satellite-Model-of-Singapore/
-├── config/                     # ✓ tickers.yaml (Bloomberg registry), calibration, placeholder_params, priors, blocs (GPM7), samples, capreq
+├── config/                     # ✓ tickers.yaml (Bloomberg registry), calibration, placeholder_params, priors, literature_priors, blocs (GPM7), samples, capreq
 ├── data/
 │   ├── bloomberg.py            # ✓ Bloomberg Desktop API wrapper + parquet cache, session-drop retry
 │   ├── check_bloomberg.py      # ✓ connectivity smoke test
@@ -295,9 +304,14 @@ Satellite-Model-of-Singapore/
 │   ├── steady_states.py        # ✓ Data-based steady states with HAC intervals, history for backfill
 │   ├── samples.py              # ✓ Replication / current samples, steady-state tables, break tests
 │   ├── breaks.py               # ✓ Bai–Perron mean-break test
-│   ├── single_equation.py      # ✓ Single-equation checks (so far: beta5 vs YF variants)
-│   ├── priors.py               # Prior distributions for all parameters
-│   ├── mcmc.py                 # Metropolis-Hastings MCMC
+│   ├── single_equation.py      # ✓ Single-equation checks: beta5 vs YF variants, Okun, Phillips, policy rule, UIP
+│   ├── irf_matching.py         # ✓ Minimum-distance IRF matching to the MAS charts and text (P3.10)
+│   ├── quasi_bayes.py          # ✓ Laplace-type quasi-Bayesian MCMC for the acceptable-range region (P3.11)
+│   ├── identification.py       # ✓ Iskrev (2010) rank / collinearity test (P3.12)
+│   ├── priors.py               # ✓ Prior distributions from config/priors.yaml (mean/sd parametrised)
+│   ├── prior_predictive.py     # ✓ Prior predictive check (P3.16)
+│   ├── results/                # Run outputs: fits, draws, tables (git-ignored)
+│   ├── mcmc.py                 # Metropolis-Hastings MCMC on the Kalman likelihood (P4)
 │   ├── diagnostics.py          # R-hat, ESS, trace plots
 │   └── __init__.py
 ├── analysis/
@@ -428,6 +442,9 @@ python tasks.py qa                  # data QA report -> outputs/data_qa.html
 python -m data.public_sources       # fetch IMF WEO + OECD TiVA into the cache (needed by `process`)
 python -m analysis.digitise         # re-extract the MAS chart targets into targets/ (needs the pdf extra)
 python -m estimation.samples        # steady states per sample + break tests for the loaded panel
+python -m estimation.single_equation   # Okun / Phillips / policy-rule / UIP checks on the loaded panel
+python -m estimation.irf_matching      # P3.10 minimum-distance IRF matching (~10 min, multiprocess)
+python -m estimation.quasi_bayes       # P3.11 MCMC around the P3.10 estimate (background job)
 SMS_SYNTHETIC=0 python -m pytest -m bloomberg   # live Bloomberg tests, on a Terminal machine
 ```
 
@@ -503,7 +520,11 @@ The intervals are the P3.5 acceptable ranges. For near-unit-root series
 for a nominal 90%), so treat them as lower bounds on the uncertainty.
 
 The behavioural parameters and shock sizes used before estimation are
-**placeholders** in `config/placeholder_params.yaml`. Each one has its
+**placeholders** in `config/placeholder_params.yaml` (the accepted P3.10
+IRF-matching estimates, in `estimation/results/p3_10/summary.json`, feed the
+priors in P3.15 rather than replacing the placeholders).
+Published values from GPM-family models for each parameter, with table and page,
+are in `config/literature_priors.yaml` (P3.13). Each one has its
 source; values that had to move from their GPM starting points so that the
 model is determinate and matches the benchmark signs are marked `TUNED`.
 
