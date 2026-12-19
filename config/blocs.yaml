@@ -1,16 +1,71 @@
 # =============================================================================
-# SMS replication — GPM7 bloc membership (IMPLEMENTATION_PLAN.md, P3.7)
+# SMS replication — GPM7 bloc membership (IMPLEMENTATION_PLAN.md, P3.7-P3.9)
 # =============================================================================
-# Public sources only (decision D1): Carabenciov et al. (2013) and the IMF GPM
-# papers. Record the source for each bloc. Singapore is excluded from its own
-# foreign aggregate.
+# Public sources only (decision D1):
+#   GPM6  Carabenciov, Freedman, Garcia-Saltos, Laxton, Kamenik & Manchev (2013),
+#         "GPM6: The Global Projection Model with 6 Regions", IMF WP/13/87, p.10
+#         footnotes 6-8: emerging Asia = China, India, South Korea, Indonesia,
+#         Taiwan, Thailand, Malaysia, Hong Kong SAR, Philippines, Singapore;
+#         LA = Brazil, Chile, Colombia, Mexico, Peru; remaining countries =
+#         Russia, UK, Canada, Turkey, Australia, Argentina, South Africa,
+#         Venezuela, Sweden, Switzerland, Czech Republic, Denmark, Norway,
+#         Israel, Bulgaria, New Zealand, Estonia.
+#   GPM7  Blagrave, Elliott, Garcia-Saltos, Hostland, Laxton & Zhang (2013),
+#         "Adding China to the Global Projection Model", IMF WP/13/256: GPM6
+#         with China split out of emerging Asia (no other membership change).
+# Singapore is excluded from its own foreign aggregate (EA7). RC7 holds only the
+# registry countries AU, CA, GB (session-4 decision: no new Bloomberg pulls);
+# the other 14 RC6 members are not represented.
 #
-# Until P3.7 is done, the provisional assignment is the `bloc` key of each
-# country in config/tickers.yaml (section 4).
-#
-# Planned shape:
-#   blocs:
-#     EA7: {members: [HK, IN, ID, KR, MY, PH, TW, TH], source: "..."}
+# Members are country keys of config/tickers.yaml section 4 (EZ = euro area).
+# Each country's codes in the public sources:
+#   weo   IMF WEO (SDMX, IMF.RES:WEO) country code: PPP GDP shares (PPPSH) for
+#         within-bloc weights; output gaps (NGAP_NPGDP) for gap method (c)
+#   tiva  OECD TiVA 2025 edition (DSD_TIVA_FDVA@DF_FDVA) final-demand area:
+#         Singapore value added in the partner's final demand (omega variant)
 # =============================================================================
 
-blocs: {}
+blocs:
+  US:  {members: [US], source: "GPM6/GPM7 single-country bloc"}
+  EU:  {members: [EZ], source: "GPM6/GPM7: euro area"}
+  JA:  {members: [JP], source: "GPM6/GPM7 single-country bloc"}
+  CH:  {members: [CN], source: "GPM7 (Blagrave et al. 2013): China split out of emerging Asia"}
+  EA7: {members: [HK, IN, ID, KR, MY, PH, TW, TH], source: "GPM6 fn 6 emerging Asia less China (GPM7) and Singapore"}
+  LA7: {members: [BR, CL, CO, MX, PE], source: "GPM6 fn 7 (LA5)"}
+  RC7: {members: [AU, CA, GB], source: "GPM6 fn 8 remaining countries; registry members only (partial)"}
+
+codes:
+  US: {weo: USA, tiva: USA}
+  EZ: {weo: G163, tiva: EA19}
+  JP: {weo: JPN, tiva: JPN}
+  CN: {weo: CHN, tiva: CHN}
+  HK: {weo: HKG, tiva: HKG}
+  IN: {weo: IND, tiva: IND}
+  ID: {weo: IDN, tiva: IDN}
+  KR: {weo: KOR, tiva: KOR}
+  MY: {weo: MYS, tiva: MYS}
+  PH: {weo: PHL, tiva: PHL}
+  TW: {weo: TWN, tiva: TWN}
+  TH: {weo: THA, tiva: THA}
+  BR: {weo: BRA, tiva: BRA}
+  CL: {weo: CHL, tiva: CHL}
+  CO: {weo: COL, tiva: COL}
+  MX: {weo: MEX, tiva: MEX}
+  PE: {weo: PER, tiva: PER}
+  AU: {weo: AUS, tiva: AUS}
+  CA: {weo: CAN, tiva: CAN}
+  GB: {weo: GBR, tiva: GBR}
+
+# Fixed trade and PPP weights: mean of annual shares over these years, the
+# replication-sample years in which every partner reports (Indonesia's total
+# trade from 2003). Time-varying weights: trailing 3-year means, chain-linked.
+weight_years: [2003, 2013]
+rolling_years: 3
+
+sources:
+  weo:
+    url: https://api.imf.org/external/sdmx/2.1/data/IMF.RES,WEO
+    indicators: {ppp_share: PPPSH, output_gap: NGAP_NPGDP}
+  tiva:
+    url: https://sdmx.oecd.org/sti-public/rest/data/OECD.STI.PIE,DSD_TIVA_FDVA@DF_FDVA,1.1
+    key: ".SGP._T.._T..A"      # MEASURE.SOURCE_AREA.SOURCE_ACTIVITY.FD_AREA.FD_ACTIVITY.UNIT.FREQ

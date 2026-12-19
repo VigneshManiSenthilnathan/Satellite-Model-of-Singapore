@@ -96,6 +96,21 @@ KNOWN_EVENTS = [
     ("LCPI_MX", "1987Q4", "1988Q1", "1987-88 inflation before the Pacto"),
     ("LCPI_CL", "1984Q4", "1984Q4", "Peso devaluation"),
     ("LCPI_PE", "1990Q1", "1990Q4", "Hyperinflation and the 'Fujishock'"),
+    # Country back-casts (P3.9); GPM7 bloc series (LGDPB_/LCPIB_, GAP_{bloc}_{method}, YF_* variants)
+    ("LGDP_PH", "1984Q1", "1985Q4", "Philippine debt crisis: 1984-85 contraction (y/y back-cast period)"),
+    ("GAP_PH", "1984Q1", "1985Q4", "Philippine debt crisis: 1984-85 contraction"),
+    ("LCPI_CN", "1988Q1", "1989Q2", "1988 price-reform inflation (y/y back-cast period)"),
+    ("YF_", *COVID),
+    ("LGDPB_", *COVID),
+    ("GAP_JA_", "2008Q4", "2009Q1", "Global financial crisis: export collapse"),
+    ("LCPIB_US", "1980Q1", "1980Q4", "Second oil shock"),
+    ("LCPIB_US", "2008Q4", "2008Q4", "Oil-price collapse"),
+    ("LCPIB_JA", "1980Q1", "1980Q4", "Second oil shock"),
+    ("LCPIB_RC7", "1980Q1", "1980Q4", "Second oil shock"),
+    ("LCPIB_EU", "2022Q1", "2022Q4", "Energy-price shock"),
+    ("LCPIB_CH", "1988Q1", "1989Q2", "1988 price-reform inflation"),
+    ("LCPIB_EA7", "1997Q4", "1998Q4", "Asian financial crisis: rupiah collapse"),
+    ("LCPIB_LA7", "1993Q1", "1994Q4", "Brazil's hyperinflation before the Real Plan"),
 ]
 
 
@@ -381,22 +396,30 @@ def build_report(vintage=None):
         + table(csi_stress(csi))
     )
 
-    gaps = {k.removeprefix("GAP_"): v for k, v in foreign.items() if k.startswith("GAP_")}
-    weights = pd.DataFrame(meta["weights"]).rename_axis("country").reset_index()
+    w = meta["weights"]
+    blocs = list(w["omega"])
+    bloc_gaps = {b: foreign[f"GAP_{b}_hp"] for b in blocs if f"GAP_{b}_hp" in foreign}
+    yf_variants = {c: foreign[c] for c in foreign.columns if c.startswith("YF_")}
+    weights = pd.DataFrame({"omega (NODX)": w["omega"], "xi (imports)": w["xi"],
+                            **{f"omega {k}": v for k, v in w["omega_variants"].items() if k != "nodx"}})
+    ranges = pd.DataFrame(w["ranges"])
     pief = changes(panel["LCPIF"].rename("LCPIF"))
     parts.append(
-        "<h2 id='foreign'>Foreign inputs (provisional until P3.7-P3.9)</h2><div class='grid'>"
+        "<h2 id='foreign'>Foreign inputs (GPM7 blocs, P3.7-P3.9)</h2><div class='grid'>"
         + charts.line(
             {"YF": panel["YF"]},
-            "YF: export-weighted foreign output gap",
+            "YF: NODX-weighted GPM7 bloc output gaps",
             "% of trend",
             panel["YF"].reindex(outliers(panel["YF"].rename("YF")).index),
         )
         + charts.line({"PIEF": pief}, "PIEF = 4 x d LCPIF", "% p.a.")
-        + charts.line(dict(sorted(gaps.items())[:7]), "Country output gaps (HP 1600), first seven", "%")
-        + charts.line(dict(sorted(gaps.items())[7:14]), "Country output gaps, next seven", "%")
-        + "</div><p>Trade weights (omega = export shares for YF, xi = import shares for LCPIF):</p>"
-        + f"<div class='wrap'>{table(weights)}</div>"
+        + charts.line(bloc_gaps, "Bloc output gaps (HP 1600)", "%")
+        + charts.line(yf_variants, "YF variants: gap methods and weight variants", "%")
+        + "</div><p>Bloc weights, fixed (omega = export shares for YF, xi = import shares for LCPIF); "
+        + f"NODX imputed for {', '.join(w['nodx']['imputed'])}:</p>"
+        + f"<div class='wrap'>{table(weights.rename_axis('bloc').reset_index())}</div>"
+        + "<p>Acceptable range per weight (min-max over fixed and rolling variants):</p>"
+        + f"<div class='wrap'>{table(ranges)}</div>"
     )
 
     sa = pd.DataFrame(sorted(meta["seasonal_adjustment"].items()), columns=["ticker", "method"])

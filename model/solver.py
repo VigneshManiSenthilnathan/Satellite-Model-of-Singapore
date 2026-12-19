@@ -31,6 +31,11 @@ from model.steady_state import steady_state
 UNIT_ROOT_TOL = 1e-6
 DETERMINATE, INDETERMINATE, EXPLOSIVE = "determinate", "indeterminate", "explosive"
 
+# Financial block, droppable for experiments without its shocks (solve(..., financial=False)).
+FINANCIAL_VARIABLES = ("CSI", "CSI_GAP", "E_CSI", "E2_CSI", "CSI_BAR", "CAPREQ_BAR")
+FINANCIAL_EQUATIONS = ("11 CSI_GAP", "12 CSI_GAP", "13 E_CSI", "14 E2_CSI", "15 CSI_BAR", "15b CAPREQ_BAR")
+FINANCIAL_SHOCKS = ("RES_CSI_GAP", "RES_CSI_BAR", "RES_CAPREQ_BAR")
+
 
 @dataclass
 class KleinSolution:
@@ -117,12 +122,35 @@ class Solution:
         return np.array([self.params.sigma[s] for s in self.shocks])
 
 
-def solve(p, policy="endogenous", anchors=None, tol=UNIT_ROOT_TOL):
-    """Build, solve and attach the steady state. Check .bk before using T and R."""
+def solve(p, policy="endogenous", anchors=None, tol=UNIT_ROOT_TOL, financial=True):
+    """Build, solve and attach the steady state. Check .bk before using T and R.
+
+    financial=False (P3.10 speed-up) drops the financial block (FINANCIAL_VARIABLES, their lag chains and
+    eqs 11-15b) and its three shocks. The block is driven only by RES_CSI_GAP, RES_CSI_BAR and
+    RES_CAPREQ_BAR and its only feedback (E2_CSI in eq 10, CSI_BAR in eq 1) is zero without them, so every
+    other response is unchanged (tested to 1e-10); its roots are all stable/unit, so BK is unchanged too.
+    The pencil shrinks from 186 to ~90 rows.
+    """
     sys = build_system(p, policy)
     H_m, H_0, H_p, G, _ = matrices(sys)
-    k = klein(H_m, H_0, H_p, G, tol)
     level, growth = steady_state(p, sys, anchors)
+    variables, shocks, n_core = sys.variables, sys.shocks, sys.n_core
+    if not financial:
+        drop_v = {i for i, v in enumerate(variables) if sys.aux.get(v, (v, 0))[0] in FINANCIAL_VARIABLES}
+        drop_e = {i for i, (label, _) in enumerate(sys.equations)
+                  if label in FINANCIAL_EQUATIONS
+                  or (label.startswith("aux ") and sys.aux[label[4:]][0] in FINANCIAL_VARIABLES)}
+        if len(drop_v) != len(drop_e):
+            raise ValueError(f"financial block: {len(drop_e)} equations for {len(drop_v)} variables")
+        kv = [i for i in range(len(variables)) if i not in drop_v]
+        ke = [i for i in range(len(variables)) if i not in drop_e]
+        ks = [j for j, s in enumerate(shocks) if s not in FINANCIAL_SHOCKS]
+        H_m, H_0, H_p = (H[np.ix_(ke, kv)] for H in (H_m, H_0, H_p))
+        G = G[np.ix_(ke, ks)]
+        level, growth = level[kv], growth[kv]
+        n_core -= sum(i < sys.n_core for i in drop_v)
+        variables, shocks = [variables[i] for i in kv], [shocks[j] for j in ks]
+    k = klein(H_m, H_0, H_p, G, tol)
     c = None if k.T is None else level + growth - k.T @ level
-    return Solution(p, policy, sys.variables, sys.shocks, sys.n_core, k.T, k.R, k.Phi, c,
+    return Solution(p, policy, variables, shocks, n_core, k.T, k.R, k.Phi, c,
                     level, growth, k.bk, k.message, k.eigenvalues)

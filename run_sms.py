@@ -6,7 +6,10 @@ solves the model at the placeholder parameters under both policy settings,
 saves outputs/{run_id}/irf.parquet and prints the README benchmark checks.
 
 Every run writes outputs/{run_id}/meta.json (mode, seed, git commit, config
-hashes) -- see "Reproducibility" in IMPLEMENTATION_PLAN.md.
+hashes) -- see "Reproducibility" in IMPLEMENTATION_PLAN.md -- and
+steady_states.json (P3.0): steady states computed from the loaded panel, with
+HAC intervals, vintage and as_of, which every step uses ahead of
+config/calibration.yaml.
 
 Usage:
     python run_sms.py --synthetic            # whole pipeline on synthetic data, no Bloomberg
@@ -26,7 +29,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from data.panel import SYNTHETIC_ENV, load_panel, synthetic_mode
+from data.panel import SYNTHETIC_ENV, load_panel, panel_vintage, synthetic_mode
 
 ROOT = Path(__file__).resolve().parent
 CONFIG_DIR = ROOT / "config"
@@ -47,7 +50,7 @@ def step_irf(run):
     from model.irf import irfs, to_long
     from model.solver import solve
 
-    params = SMSParams.load()
+    params = SMSParams.load(steady_states=run["steady_states"])
     frames = []
     for policy in ("endogenous", "exogenous"):
         start = time.perf_counter()
@@ -70,6 +73,21 @@ def step_irf(run):
     if frames:
         pd.concat(frames, ignore_index=True).to_parquet(run["dir"] / "irf.parquet")
         print(f"[irf] placeholder parameters (config/placeholder_params.yaml) -> {run['dir']}/irf.parquet")
+
+
+def compute_steady_states(run):
+    """P3.0: steady states from the loaded panel -> outputs/{run_id}/steady_states.json; meta entry."""
+    from estimation.steady_states import steady_states
+    from model.equations import resolve_steady_states
+
+    ss = steady_states(load_panel(seed=run["seed"]), vintage=panel_vintage(run["seed"]))
+    used = resolve_steady_states(ss.values)
+    ss.save(run["dir"] / "steady_states.json", used=used)
+    run["steady_states"] = ss.values
+    print(f"[steady states] vintage {ss.vintage}, {ss.start}-{ss.as_of}: "
+          + ", ".join(f"{k} {u['value']:.2f}" for k, u in used.items()))
+    return {"file": "steady_states.json", "vintage": ss.vintage, "as_of": str(ss.as_of),
+            "start": str(ss.start), "window": ss.window, "used": {k: u["value"] for k, u in used.items()}}
 
 
 def _stub(task):
@@ -133,7 +151,13 @@ def main(argv=None):
     (run_dir / "meta.json").write_text(json.dumps(meta, indent=2))
     print(f"run {run_id} -> {run_dir}")
 
-    run = {"id": run_id, "dir": run_dir, "seed": args.seed, "synthetic": synthetic}
+    run = {"id": run_id, "dir": run_dir, "seed": args.seed, "synthetic": synthetic, "steady_states": None}
+    try:
+        meta["steady_states"] = compute_steady_states(run)
+    except FileNotFoundError as exc:
+        meta["steady_states"] = None
+        print(f"[steady states] no panel, using config/calibration.yaml: {exc}", file=sys.stderr)
+    (run_dir / "meta.json").write_text(json.dumps(meta, indent=2))
     for name in steps:
         try:
             STEPS[name](run)
