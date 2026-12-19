@@ -5,7 +5,7 @@ sessions. The model specification (equations, variables, source-document
 inconsistencies) is in [README.md](README.md); this file covers **what to build,
 in what order, and how to know it's done**.
 
-**Last updated:** 2026-12-19 (session 7: Q15 decided; P3.10 rerun, P3.11 MCMC, P3.12 identification)  ·  **Current phase:** 3 (backing out the unknowns) in progress — P3.0–P3.15 done, P3.16 run; **P3.10 accepted** under the Q15 decision (2011 targets at the 2014 band, ρ_yf matched): best J 528, 8 of 11 hard targets, 3 near-misses documented; P3.11 converged on the 30k rerun (ESS ≥ 965; R-hat ≤ 1.011, only κ above 1.01); P3.15 priors built (`config/priors.yaml`, 53 entries); **P3.16: chart/text coverage 100% but only 20% of draws pass all 23 benchmark statements jointly (target ~70%) — user decision pending (P3.17 question below)**. See [Status and handoff](#status-and-handoff-2026-12-19)  ·  **User decisions:** D1–D7 plus the session decisions in the [Decision log](#decision-log)
+**Last updated:** 2026-12-19 (session 7: Q15 decided; P3.10 rerun, P3.11 MCMC, P3.12 identification)  ·  **Current phase:** 3 (backing out the unknowns) in progress — **P3.0–P3.16 done** (Phase 3 complete); **P3.10 accepted** under the Q15 decision (2011 targets at the 2014 band, ρ_yf matched): best J 528, 8 of 11 hard targets, 3 near-misses documented; P3.11 converged on the 30k rerun (ESS ≥ 965; R-hat ≤ 1.011, only κ above 1.01); P3.15 priors built (`config/priors.yaml`, 53 entries); P3.16 accepted with the benchmark criterion read per statement (20 of 23 ≥ 70%; 3 documented misses); **next: Phase 4 (Bayesian estimation on data)**. See [Status and handoff](#status-and-handoff-2026-12-19)  ·  **User decisions:** D1–D7 plus the session decisions in the [Decision log](#decision-log)
 
 ---
 
@@ -29,7 +29,8 @@ User decision: adopt the 2014 band for the 2011 magnitude targets with ρ_yf mat
 - **P3.12** (`estimation/results/p3_12/`): rank **26/26**, condition 74; 25 identified, **γ3 weak** (collinearity 0.991 with γ1/γ2/γ4); ψ1 has the lowest sensitivity (0.03 relative).
 - **P3.15** (user decisions this session): `estimation/build_priors.py` (`python -m estimation.build_priors`) generates `config/priors.yaml` — 53 priors, every entry sourced. Matched (26): centre = P3.10 (ψ1 at its bound → P3.11 median 0.966), sd = smallest ≥ 25% of the centre whose 90% interval covers the P3.11 5–95% range and the in-domain P3.14 estimates; γ2–γ4 centred on P3.10, wide (90%: γ2 0.27–14.0, γ3 0.62–25.2, γ4 0.59–7.6) so P3.14 is covered; λ3 (−0.65) and γ1 (−0.002) P3.14 values are outside the domain, not covered. Unmatched (12 params, 15 σ's): P3.13 literature value (α4, ρ, ψ2, θ2, σ_DOT_LZ_BAR, σ_UNR_GAP) else placeholder, sd 50%; unmatched trend σ's (UNR, S$NEER/REER, CSI, RR blocks) wide (sd 100%), **not HP-calibrated**. **GDP trend:** σ(RES_LGDP_BAR) kept at 0.83 — the 2014 overview §5.1.1 says Charts 5.1–5.6 are one-sd shocks, and Chart 5.6(b) shows y/y growth +0.83 pp for exactly 4 quarters (a 0.83% level jump), so the matched value is MAS's own; the smoothed LGDP_BAR is far rougher than HP(1600) (ratio 0.86 vs 8e-5) — a documented difference, not an error. HP comparison of every trend in `estimation/results/p3_15/trend_report.csv` (information only; `--hp-calibrate` keeps the HP signal-to-noise scaling as an option). **Q14:** RR_US_BAR and θ3 HAC half-widths × 1.5 (`WIDEN` in `estimation/steady_states.py`).
 - **P3.16** (`estimation/results/p3_16/`, 2,000 draws, unanticipated / quarterly): 94% determinate. **Coverage:** every point of 29 of 30 chart series inside the 5–95% band (100%); the 30th, Chart 6.1 exogenous S$NEER, is a digitised flat line at 0.000258 (pixel offset from 0) while the model holds it at exactly 0 — artefact. All 8 hard text targets inside. **Benchmarks:** only **20% of draws pass all 23 statements jointly** (plan: ~70%); per statement 20 of 23 ≥ 70%, lowest RES_PIE 'output gap above baseline ~2 years' 58.5%, RES_PIE 'S$NEER dips on impact' 66.5%, RES_Y 'CPI level above baseline ~10 quarters' 67.7%. At the prior means 22 of 23 pass (RES_Y CPI ~10 quarters fails at the centre too), so the joint shortfall is mostly prior width. 233 tests pass (1 skipped), ruff clean.
-- **Next:** user decision on the P3.16 benchmark criterion (accept with documentation, tighten the priors driving the weak statements, or read the criterion per statement), then Phase 4.
+- **P3.16 decision (user):** the ~70% criterion is read per statement, not jointly: 20 of 23 statements pass; documented misses RES_PIE 'output gap above baseline ~2 years' (58.5%), RES_PIE 'S$NEER dips on impact' (66.5%), RES_Y 'CPI level above baseline ~10 quarters' (67.7%; fails at the prior means too). Priors unchanged.
+- **Next:** Phase 4 (P4.1 log posterior = Kalman likelihood + `config/priors.yaml`).
 
 
 ### Session 6 (2026-11-16): Q15 diagnostic round
@@ -78,7 +79,7 @@ On branch `phase-2/model-core` from `75db282`, uncommitted. No Bloomberg or publ
 | Non-Bloomberg sources | P1.7 ✅, P1.8 ✅ | `capreq.yaml` (MAS releases, Tier 1 + buffer); SingStat client — all 51 cross-checked series agree with Bloomberg |
 | Processing | P1.10–P1.13 ✅, P1.13a ◐, P1.14 ✅, P1.15 ✅ | Panel built: `data/processed/panel.parquet` 1980Q1–2026Q3, 11 columns, no interior gaps; foreign panel 60 series; `outputs/lineage.csv` 66 rows; `outputs/data_qa.html` — 94 anomalies (\|z\| > 4), **0 unexplained** |
 | Phase 2 — model core | P2.1–P2.11 ✅ | 37 equations + foreign block (103 variables with auxiliaries); Klein solver; exact-diffuse Kalman filter + DK smoother (matches statsmodels to 1e-9); IRFs, policy switch, anticipated/unanticipated simulation; `python run_sms.py --synthetic irf` works |
-| Phase 3 (part) | P3.0–P3.10 ✅ (P3.10 accepted under Q15, 8/11 hard targets), P3.11 ✅, P3.12 ✅, P3.15 ✅, P3.16 ◐, P3.13 ◐, P3.14 ✅ | Steady states from the loaded vintage (every run); 33 chart series + 32 text targets with bands; replication sample 1995Q1–2013Q4; GPM7 blocs, NODX/exports/TiVA/import weights, bloc gaps (3 methods); panel rebuilt (YF/LCPIF no longer provisional); QA 142 anomalies, 0 unexplained. Session 5: IRF matching, literature table, single-equation checks; MCMC / identification / priors / prior-predictive code ready |
+| Phase 3 (part) | P3.0–P3.10 ✅ (P3.10 accepted under Q15, 8/11 hard targets), P3.11 ✅, P3.12 ✅, P3.15 ✅, P3.16 ✅, P3.13 ◐, P3.14 ✅ | Steady states from the loaded vintage (every run); 33 chart series + 32 text targets with bands; replication sample 1995Q1–2013Q4; GPM7 blocs, NODX/exports/TiVA/import weights, bloc gaps (3 methods); panel rebuilt (YF/LCPIF no longer provisional); QA 142 anomalies, 0 unexplained. Session 5: IRF matching, literature table, single-equation checks; MCMC / identification / priors / prior-predictive code ready |
 | Tests | — | 233 offline tests pass (1 skipped: live) + 1 live Bloomberg test; ruff clean |
 
 ### Session 4 (2026-10-28): Phase 3, P3.0–P3.9
@@ -153,7 +154,7 @@ Phase 0–1 committed on `setup/phase-0` (HEAD `813b803`, not merged into `main`
 
 - **Q15 (blocks P3.10–P3.16):** session-6 round done (8 of 11 at best; see Session 6). Earlier:  the minimum-distance fit misses 9 of 11 hard targets under the decided weights (7 of 11 even on 2014 targets alone). See Session 5 and the Open questions table.
 - Q16 resolved: 25 matched parameters (user confirmed 2026-11-16).
-- P3.16 benchmark criterion: joint pass 20% vs ~70% — accept with documentation, tighten priors, or read per statement (Session 7).
+- None open for Phase 3. Phase 4 decisions are raised when it starts.
 
 ---
 
@@ -352,7 +353,7 @@ P7 Testing, validation & documentation runs alongside every phase
   - Spread = wide enough to cover the P3.11 range and the plausible single-equation estimates
   - Distribution: Beta for (0,1) parameters; Gamma for positive slopes; Inverse-Gamma for σ's
   - Also calibrate trend-shock σ's relative to gap-shock σ's (signal-to-noise) so filtered trends are smooth; compare `LGDP_BAR` with an HP(1600) trend as a sanity check
-- [~] **P3.16** Session 7 (2026-12-19): run — chart and text coverage met (100%, one degenerate digitised series excluded); joint benchmark pass 20% vs ~70% (per statement 20/23 ≥ 70%); decision pending. Session 5: `estimation/prior_predictive.py` ready and tested; not run. Prior predictive check: draw from the prior, compute IRFs, and confirm that ≥ ~70% of draws match the qualitative signs in the README benchmark table and that the published IRFs lie inside the prior predictive band.
+- [x] **P3.16** Done 2026-12-19 (session 7): chart and text coverage met (100%, one degenerate digitised series excluded); benchmark criterion read per statement (user decision): 20 of 23 ≥ 70%, 3 documented misses (58.5%, 66.5%, 67.7%); joint pass 20%. Session 5: `estimation/prior_predictive.py` ready and tested; not run. Prior predictive check: draw from the prior, compute IRFs, and confirm that ≥ ~70% of draws match the qualitative signs in the README benchmark table and that the published IRFs lie inside the prior predictive band.
 
 **Exit criteria:** `config/priors.yaml` complete with sources; table of 5–95% ranges for every parameter, σ, steady state and trade weight; the minimum-distance fit reproduces all hard text targets within tolerance.
 
@@ -715,3 +716,4 @@ Add one row per decision, newest at the bottom.
 | 2026-12-19 | Q14 | RR_US_BAR and θ3 HAC interval half-widths × 1.5 | User decision |
 | 2026-12-19 | P3.15 | σ(RES_LGDP_BAR) kept at the P3.10 value 0.83 after checking Chart 5.6 (one-sd shocks per §5.1.1; y/y growth +0.83 pp for 4 quarters); HP(1600) comparison for information only | User decision after the chart check |
 | 2026-12-19 | P3.15 | Unmatched trend-shock σ's: wide uncalibrated priors (sd 100%), not scaled to HP(1600) smoothness — MAS's own GDP trend is not HP-smooth | User decision |
+| 2026-12-19 | P3.16 | Benchmark criterion (~70% of draws) read per statement, not jointly: 20 of 23 pass; 3 statements below 70% documented; priors unchanged | User decision |
