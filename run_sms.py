@@ -1,7 +1,9 @@
 """End-to-end SMS pipeline runner.
 
 Each step is a subcommand; with no step, all steps run in order. Steps not yet
-built are stubs that say which plan task implements them.
+built are stubs that say which plan task implements them. `irf` (P2.8, P2.11)
+solves the model at the placeholder parameters under both policy settings,
+saves outputs/{run_id}/irf.parquet and prints the README benchmark checks.
 
 Every run writes outputs/{run_id}/meta.json (mode, seed, git commit, config
 hashes) -- see "Reproducibility" in IMPLEMENTATION_PLAN.md.
@@ -19,7 +21,10 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
+
+import pandas as pd
 
 from data.panel import SYNTHETIC_ENV, load_panel, synthetic_mode
 
@@ -35,6 +40,38 @@ def step_data(run):
           f"({'synthetic' if run['synthetic'] else 'real'})")
 
 
+def step_irf(run):
+    """P2.8 / P2.11: one-sigma IRFs for the 18 shocks under both policy settings, plus the README checks."""
+    from analysis.verification import check_benchmarks, check_return_to_baseline
+    from model.equations import SMSParams
+    from model.irf import irfs, to_long
+    from model.solver import solve
+
+    params = SMSParams.load()
+    frames = []
+    for policy in ("endogenous", "exogenous"):
+        start = time.perf_counter()
+        sol = solve(params, policy)
+        if not sol.determinate:
+            print(f"[irf] {policy}: {sol.bk} ({sol.message})", file=sys.stderr)
+            continue
+        responses = irfs(sol)
+        elapsed = time.perf_counter() - start
+        frames.append(to_long(responses).assign(policy=policy))
+        back = check_return_to_baseline(sol)
+        print(f"[irf] {policy}: BK {sol.bk}, 18 IRFs in {elapsed:.2f}s, "
+              f"{sum(ok for _, ok, _ in back)}/{len(back)} return to baseline")
+        for shock, ok, worst in back:
+            if not ok:
+                print(f"      FAIL return to baseline: {shock} ({worst})")
+        if policy == "endogenous":
+            for name, ok in check_benchmarks(responses):
+                print(f"      {'PASS' if ok else 'FAIL'} {name}")
+    if frames:
+        pd.concat(frames, ignore_index=True).to_parquet(run["dir"] / "irf.parquet")
+        print(f"[irf] placeholder parameters (config/placeholder_params.yaml) -> {run['dir']}/irf.parquet")
+
+
 def _stub(task):
     def step(run):
         print(f"[stub] not implemented yet ({task})")
@@ -44,8 +81,8 @@ def _stub(task):
 STEPS = {
     "data": step_data,
     "estimate": _stub("P4"),
-    "irf": _stub("P2.8"),
-    "simulate": _stub("P2.10, P5.9"),
+    "irf": step_irf,
+    "simulate": _stub("P5.9 (engine: model.simulate, P2.10)"),
     "backtest": _stub("P5B"),
     "report": _stub("P6.8"),
 }

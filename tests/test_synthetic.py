@@ -1,4 +1,4 @@
-"""Synthetic-data mode (P0.7): generator, panel switch, Bloomberg guard, end-to-end run."""
+"""Synthetic-data mode (P0.7): model-simulated generator, panel switch, Bloomberg guard, end-to-end run."""
 
 import json
 
@@ -9,7 +9,7 @@ import run_sms
 from data import panel as panel_mod
 from data.bloomberg import BloombergError, BloombergSession
 from data.panel import COLUMNS, load_panel
-from data.synthetic import make_panel
+from data.synthetic import make_panel, simulate_panel
 
 
 def test_panel_shape_and_index():
@@ -32,6 +32,14 @@ def test_series_are_plausible():
     assert 0 < pie.mean() < 4                       # around the 2% anchor
     growth = 4 * df["LGDP"].diff().dropna()
     assert 0 < growth.mean() < 5                    # around 2.5% potential growth
+
+
+def test_panel_is_a_draw_from_the_model():
+    panel, states = simulate_panel(seed=2)
+    pd.testing.assert_frame_equal(panel, states[COLUMNS])
+    assert set(panel["CAPREQ_BAR"]) == {6.0, 6.5}         # one regulatory step, as a RES_CAPREQ_BAR shock
+    assert panel.loc["2012Q4", "CAPREQ_BAR"] == 6.0 and panel.loc["2013Q1", "CAPREQ_BAR"] == 6.5
+    assert ((states["LGDP"] - states["LGDP_BAR"]) - states["Y"]).abs().max() < 1e-9
 
 
 def test_load_panel_switches_on_mode(monkeypatch, tmp_path):

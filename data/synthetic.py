@@ -1,14 +1,19 @@
-"""Synthetic quarterly panel for running the pipeline without Bloomberg (plan task P0.7).
+"""Synthetic quarterly panel simulated from the solved SMS (plan tasks P0.7, Phase 2).
 
-Each series is a seeded AR(1) or random-walk stand-in with roughly
-Singapore-like levels and volatilities. Same columns, index and units as the
-real panel (see data.panel). It is a placeholder: once the model core exists
-(Phase 2), replace it with data simulated from the solved model so tests can
-check that estimation recovers known parameters.
+The panel is a draw from the model itself at the placeholder parameters
+(config/placeholder_params.yaml), so tests can check that the Kalman filter
+recovers the simulated states and, from Phase 4, that estimation recovers the
+parameters. Same columns, index and units as the real panel (see data.panel).
+
+- Levels are anchored to Singapore-like magnitudes (GDP ~ S$60bn a quarter,
+  price indices ~ 100) at the start of a 20-quarter burn-in.
+- Shocks are N(0, sigma^2) for every RES_* except RES_CAPREQ_BAR, which is zero
+  apart from one +0.5 pp regulatory step in 2013Q1 (CAPREQ_BAR 6.0 -> 6.5).
 
 Usage:
-    from data.synthetic import make_panel
+    from data.synthetic import make_panel, simulate_panel
     panel = make_panel(seed=0)
+    panel, states = simulate_panel(seed=0)      # states = every model variable, for recovery tests
 """
 
 import numpy as np
@@ -16,46 +21,41 @@ import pandas as pd
 
 from data.panel import COLUMNS
 
-
-def _ar1(rng, n, mean, rho, sd):
-    x = np.empty(n)
-    x[0] = mean + rng.normal(0, sd / np.sqrt(1 - rho**2))
-    for t in range(1, n):
-        x[t] = mean + rho * (x[t - 1] - mean) + rng.normal(0, sd)
-    return x
+BURN_IN = 20
+CAPREQ_START, CAPREQ_STEP, CAPREQ_STEP_QUARTER = 6.0, 0.5, "2013Q1"
+ANCHORS = {"LGDP_BAR": 100 * np.log(60_000), "LCPI": 100 * np.log(100), "LS": 100 * np.log(100),
+           "LCPIF": 100 * np.log(100), "CAPREQ_BAR": CAPREQ_START}
 
 
-def _log_level(start_level, growth_pa):
-    # 100*ln level built from annualised % growth rates (PIE-style: level += growth/4).
-    return 100 * np.log(start_level) + np.cumsum(growth_pa / 4)
+def simulate_panel(start="1995Q1", end="2025Q4", seed=0, params=None):
+    """(panel, states): the observable panel and all model variables, simulated in levels."""
+    from model.equations import SMSParams
+    from model.solver import solve
+
+    sol = solve(params or SMSParams.load(), anchors=ANCHORS)
+    if not sol.determinate:
+        raise ValueError(f"cannot simulate: model {sol.bk} ({sol.message})")
+    rng = np.random.default_rng(seed)
+    index = pd.period_range(start, end, freq="Q", name="quarter")
+    n = len(index)
+    e = rng.normal(size=(BURN_IN + n, len(sol.shocks))) * sol.sigma
+    k = sol.shocks.index("RES_CAPREQ_BAR")
+    e[:, k] = 0.0
+    step = index.get_loc(pd.Period(CAPREQ_STEP_QUARTER, "Q")) if index[0] <= pd.Period(
+        CAPREQ_STEP_QUARTER, "Q") <= index[-1] else None
+    if step is not None:
+        e[BURN_IN + step, k] = CAPREQ_STEP
+
+    x = sol.ss_level - BURN_IN * sol.ss_growth          # anchored levels at the start of the burn-in
+    X = np.empty((BURN_IN + n, len(x)))
+    for t in range(BURN_IN + n):
+        x = sol.c + sol.T @ x + sol.R @ e[t]
+        X[t] = x
+    states = pd.DataFrame(X[BURN_IN:, :sol.n_core], index=index, columns=sol.variables[:sol.n_core])
+    states["CAPREQ_BAR"] = states["CAPREQ_BAR"].round(10)      # exact step; recursion leaves ~1e-15 noise
+    return states[COLUMNS].copy(), states
 
 
 def make_panel(start="1995Q1", end="2025Q4", seed=0):
     """Generate the synthetic panel. Same seed -> identical frame."""
-    rng = np.random.default_rng(seed)
-    index = pd.period_range(start, end, freq="Q", name="quarter")
-    n = len(index)
-
-    gdp_growth = _ar1(rng, n, mean=2.5, rho=0.3, sd=3.0)   # q/q SAAR, %
-    pie = _ar1(rng, n, mean=2.0, rho=0.6, sd=1.5)          # CPI inflation, % p.a.
-    dot_ls = _ar1(rng, n, mean=1.0, rho=0.7, sd=2.0)       # S$NEER appreciation, % p.a.
-    pief = _ar1(rng, n, mean=2.0, rho=0.7, sd=1.0)         # foreign inflation, % p.a.
-    rr_us_bar = 0.5 + np.cumsum(rng.normal(0, 0.05, n))    # US r*, slow random walk
-
-    panel = pd.DataFrame(
-        {
-            "LGDP": _log_level(60_000, gdp_growth),              # S$ million, chained, per quarter
-            "UNR": np.clip(_ar1(rng, n, mean=3.0, rho=0.9, sd=0.2), 0.5, None),
-            "LCPI": _log_level(100, pie),
-            "RS": np.clip(_ar1(rng, n, mean=2.0, rho=0.9, sd=0.4), 0.0, None),
-            "LS": _log_level(100, dot_ls),
-            "CSI": _ar1(rng, n, mean=2.0, rho=0.9, sd=0.15),
-            "YF": _ar1(rng, n, mean=0.0, rho=0.85, sd=0.5),
-            "LCPIF": _log_level(100, pief),
-            "RR_US": rr_us_bar + _ar1(rng, n, mean=0.0, rho=0.8, sd=0.5),
-            "RR_US_BAR": rr_us_bar,
-            "CAPREQ_BAR": np.where(index < pd.Period("2013Q1", "Q"), 6.0, 6.5),  # one regulatory step
-        },
-        index=index,
-    )
-    return panel[COLUMNS]
+    return simulate_panel(start, end, seed)[0]

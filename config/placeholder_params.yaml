@@ -1,0 +1,96 @@
+# =============================================================================
+# SMS replication — PLACEHOLDER parameters (IMPLEMENTATION_PLAN.md, P2.11)
+# =============================================================================
+# NOT estimates. GPM-style values used to build and test the model core in
+# Phase 2 (BK check, IRF signs, synthetic data). Phase 3 replaces them with
+# IRF-matched values and priors (config/priors.yaml); steady states come from
+# config/calibration.yaml, and this file fills only the ones still null there.
+#
+# Sources (abbreviated in `source`):
+#   GPM08  Carabenciov et al. (2008), IMF WP/08/279 — small multi-country GPM
+#   GPM13  Carabenciov et al. (2013), IMF WP/13/87 — GPM6
+#   BKL06  Berg, Karam & Laxton (2006), IMF WP/06/80 — practical QPM
+#   PAR04  Parrado (2004), MAS Staff Paper 31 — S$NEER policy rule
+#   LEI10  BCBS (2010), "An assessment of the long-term economic impact of
+#          stronger capital and liquidity requirements" — median lending-spread
+#          and output effects per 1 pp of capital
+#   ASSUME replication assumption, chosen only for sensible dynamics
+#   TUNED  moved from the cited starting value by the P2.11 search: the
+#          starting values were explosive (BK fails) or missed README benchmark
+#          signs; values come from a random search over GPM-plausible ranges
+#          that passes BK, all benchmark signs and return-to-baseline checks
+# Units follow the README: % or % p.a.; levels are 100*ln.
+# =============================================================================
+
+params:
+  # Block A — trends
+  tau:      {value: 0.10, source: "GPM08: potential growth reverts slowly to its steady state"}
+  mu:       {value: 2.80, source: "LEI10: 1 pp capital -> ~13 bp spread and ~0.09% output; mu/4 * theta2 = 0.09"}
+  alpha3:   {value: 0.20, source: "GPM08 NAIRU block form; TUNED (P2.11): 0.1 left NAIRU shocks at 15% of peak after 40 quarters"}
+  alpha4:   {value: 0.20, source: "GPM08 NAIRU drift; TUNED (P2.11) with alpha3"}
+  rho:      {value: 0.10, source: "GPM08: equilibrium real rate persistence"}
+  psi2:     {value: 0.20, source: "GPM08 trend REER growth persistence; TUNED (P2.11): faster fade of trend shocks"}
+  # Block B — aggregate demand (eq 10)
+  beta1:    {value: 0.44, source: "BKL06 / GPM13 start 0.75; TUNED (P2.11): lower persistence needed for BK + benchmark signs"}
+  beta2:    {value: 0.33, source: "BKL06 / GPM13 forward weight; TUNED (P2.11)"}
+  beta3:    {value: 0.08, source: "BKL06 / GPM13 start 0.10; TUNED (P2.11): the UIP-set rate makes the real-rate channel destabilising"}
+  beta4:    {value: 0.27, source: "BKL06 small-open-economy REER gap effect; TUNED (P2.11) (beta4 > beta3, README sanity check)"}
+  beta5:    {value: 1.00, source: "ASSUME: very open economy; Chart 6.1 implies a large foreign-demand effect"}
+  beta6:    {value: 0.30, source: "ASSUME: credit-condition effect"}
+  # Financial block (eqs 12, 15)
+  omega:    {value: -0.10, source: "ASSUME (session 3 decision): countercyclical spreads; sign free in P3"}
+  theta1:   {value: 0.90, source: "ASSUME: slow adjustment of the trend spread"}
+  theta2:   {value: 0.13, source: "LEI10: ~13 bp lending spread per 1 pp capital ratio"}
+  # Phillips curve (eq 16)
+  lambda1:  {value: 0.83, source: "BKL06 start 0.35; TUNED (P2.11): backward-dominant PC was explosive; Chart 5.2 needs fast reversal"}
+  lambda2:  {value: 0.36, source: "GPM08 / BKL06 start 0.10; TUNED (P2.11)"}
+  lambda3:  {value: 0.46, source: "ASSUME start 0.20 (high import share); TUNED (P2.11)"}
+  lambda4:  {value: 0.10, source: "ASSUME: potential-growth shock lowers inflation"}
+  lambda5:  {value: 0.10, source: "ASSUME: potential-level shock lowers inflation"}
+  lambda6:  {value: 0.10, source: "ASSUME: capital-requirement shock raises inflation"}
+  # Policy rule (eq 17)
+  gamma1:   {value: 0.18, source: "PAR04 start 0.70; TUNED (P2.11): Chart 5.2 needs the S$NEER above baseline one quarter after RES_PIE"}
+  gamma2:   {value: 1.10, source: "PAR04 / BKL06 inflation response; TUNED (P2.11)"}
+  gamma3:   {value: 0.91, source: "ASSUME start 0.10; TUNED (P2.11): strong pull of the S$NEER back to its trend"}
+  gamma4:   {value: 0.36, source: "PAR04 / BKL06 output-gap response; TUNED (P2.11)"}
+  # UIP and S$NEER expectations (eqs 18, 19)
+  kappa:    {value: 0.54, source: "ASSUME partial adjustment of RS; TUNED (P2.11)"}
+  psi1:     {value: 0.42, source: "GPM08 UIP expectations weight; TUNED (P2.11)"}
+  # Okun's law (eq 20); alpha2 < 0 under UNR = UNR_BAR + UNR_GAP
+  alpha1:   {value: 0.60, source: "GPM08 unemployment-gap persistence"}
+  alpha2:   {value: -0.20, source: "GPM08 Okun coefficient, sign per README resolution"}
+  # Foreign closures (session 3 decision; not in the source document)
+  rho_yf:        {value: 0.80, source: "ASSUME: foreign output gap AR(1)"}
+  rho_rr_us:     {value: 0.80, source: "ASSUME: US real-rate gap AR(1)"}
+  rho_rr_us_bar: {value: 0.05, source: "ASSUME: US r* reverts slowly (same form as eq 5)"}
+
+steady_state:
+  RR_US_BAR_SS: {value: 0.5, source: "ASSUME: round value near the HLW US r* average of the 2010s"}
+
+capital:
+  theta3: {value: 2.0, source: "ASSUME: CSI level at theta4 (synthetic panel's CSI mean); P3.5 sets it from data"}
+  theta4: {value: 10.5, source: "config/capreq.yaml: Tier 1 minimum + conservation buffer from 2019"}
+
+# One-sigma shock sizes (% or pp; annualised rates in % p.a.)
+sigma:
+  RES_LGDP_BAR:   {value: 0.20, source: ASSUME}
+  RES_G:          {value: 0.30, source: ASSUME}
+  RES_UNR_BAR:    {value: 0.05, source: ASSUME}
+  RES_UNR_G:      {value: 0.02, source: ASSUME}
+  RES_RR_BAR:     {value: 0.10, source: ASSUME}
+  RES_LS_BAR:     {value: 0.50, source: ASSUME}
+  RES_LZ_BAR:     {value: 0.50, source: ASSUME}
+  RES_DOT_LZ_BAR: {value: 0.20, source: ASSUME}
+  RES_DOT_LS_BAR: {value: 0.50, source: ASSUME}
+  RES_Y:          {value: 0.30, source: "ASSUME; Chart 5.1 impact 0.34 is matched in P3.10"}
+  RES_CSI_GAP:    {value: 0.10, source: ASSUME}
+  RES_CSI_BAR:    {value: 0.05, source: ASSUME}
+  RES_CAPREQ_BAR: {value: 0.10, source: ASSUME}
+  RES_PIE:        {value: 1.00, source: ASSUME}
+  RES_DOT_LS:     {value: 1.00, source: ASSUME}
+  RES_RS_DIFF:    {value: 0.30, source: ASSUME}
+  RES_UNR_GAP:    {value: 0.10, source: ASSUME}
+  RES_LCPIF:      {value: 0.50, source: ASSUME}
+  RES_YF:         {value: 0.50, source: "ASSUME: foreign closure"}
+  RES_RR_US:      {value: 0.30, source: "ASSUME: foreign closure"}
+  RES_RR_US_BAR:  {value: 0.05, source: "ASSUME: foreign closure"}
